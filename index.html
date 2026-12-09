@@ -1,0 +1,2798 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#4F46E5" />
+  <meta name="description" content="PACOO – Local Shopping Italia: offerte lampo geolocalizzate, mappa interattiva e vetrine di quartiere." />
+  <title>PACOO – Local Shopping Italia</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%234F46E5'/%3E%3Cstop offset='100%25' stop-color='%237C3AED'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M21 21 V48 M21 21 H35 C42 21 42 36 35 36 H21' fill='none' stroke='%23fff' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='47' cy='47' r='9' fill='%23fff'/%3E%3Ccircle cx='47' cy='47' r='6.5' fill='%23FF5A1F'/%3E%3C/svg%3E" />
+
+  <!-- Google Fonts: Plus Jakarta Sans + Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif']
+          },
+          colors: {
+            indigoElectric: '#4F46E5',
+            violetVivid: '#7C3AED',
+            coralFlash: '#FF5A1F',
+            emeraldBrand: '#10B981',
+            goldWarm: '#F59E0B',
+            platinumCyan: '#06B6D4',
+            platinumBlue: '#3B82F6',
+            slateBg: '#F8FAFC',
+            slateInk: '#0F172A'
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet Maps via CDN (OpenStreetMap, zero API keys required) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    html, body {
+      background-color: #F8FAFC;
+      color: #0F172A;
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    h1, h2, h3, .font-display {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .grad-primary { background: linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%); }
+    .grad-coral { background: linear-gradient(135deg, #FF5A1F 0%, #FB923C 100%); }
+    .grad-gold { background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); }
+    .grad-platinum { background: linear-gradient(135deg, #06B6D4 0%, #3B82F6 100%); }
+
+    /* Custom Leaflet Pin Styles */
+    .pacoo-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      border: 3px solid #FFFFFF;
+      color: #FFFFFF;
+      font-weight: 800;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.25);
+      transition: transform 0.2s ease;
+      position: relative;
+    }
+    .pacoo-pin:hover { transform: scale(1.12); }
+    .pacoo-pin-platinum {
+      background: linear-gradient(135deg, #06B6D4, #3B82F6);
+      width: 42px; height: 42px; font-size: 16px;
+    }
+    .pacoo-pin-platinum::before {
+      content: "";
+      position: absolute;
+      inset: -7px;
+      border-radius: 9999px;
+      background: rgba(6, 182, 212, 0.35);
+      animation: pacooPulse 1.8s infinite ease-out;
+      z-index: -1;
+    }
+    .pacoo-pin-gold {
+      background: linear-gradient(135deg, #F59E0B, #D97706);
+      width: 34px; height: 34px; font-size: 14px;
+    }
+    .pacoo-pin-free {
+      background: linear-gradient(135deg, #4F46E5, #7C3AED);
+      width: 28px; height: 28px; font-size: 11px;
+    }
+    .pacoo-user-dot {
+      width: 18px; height: 18px;
+      border-radius: 9999px;
+      background: #2563EB;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.24);
+      position: relative;
+    }
+    .pacoo-user-dot::before {
+      content: "";
+      position: absolute;
+      inset: -10px;
+      border-radius: 9999px;
+      background: rgba(37, 99, 235, 0.32);
+      animation: pacooPulse 1.7s infinite ease-out;
+    }
+    @keyframes pacooPulse {
+      0% { transform: scale(0.8); opacity: 0.75; }
+      100% { transform: scale(1.75); opacity: 0; }
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-sheet { animation: fadeSlideUp 0.22s ease-out both; }
+    .leaflet-popup-content-wrapper {
+      border-radius: 18px !important;
+      padding: 0 !important;
+      box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16) !important;
+    }
+    .leaflet-popup-content { margin: 0 !important; min-width: 225px; }
+  </style>
+</head>
+<body class="bg-[#F8FAFC] text-[#0F172A] antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- TOP STICKY HEADER -->
+  <header id="pacoo-header" class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80" style="padding-top: var(--safe-top);">
+    <div class="max-w-6xl mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">
+      <button onclick="goHome()" class="flex items-center gap-2.5 text-left rounded-2xl pr-2 focus:outline-none active:scale-95 transition">
+        <span class="w-10 h-10 rounded-[13px] grad-primary flex items-center justify-center shadow-sm shrink-0 relative">
+          <svg viewBox="0 0 64 64" class="w-7 h-7" aria-hidden="true">
+            <path d="M22 18 A10 6 0 0 1 42 18" fill="none" stroke="rgba(255,255,255,0.48)" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M21 21 V47 M21 21 H34 C41 21 41 35 34 35 H21" fill="none" stroke="#fff" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="46" cy="46" r="9.5" fill="#fff"/>
+            <circle cx="46" cy="46" r="6.8" fill="#FF5A1F"/>
+          </svg>
+        </span>
+        <span class="leading-tight">
+          <span class="block font-display text-xl font-extrabold tracking-tight">
+            <span class="text-slate-900">PAC</span><span class="text-[#4F46E5]">O</span><span class="text-[#FF5A1F]">O</span>
+          </span>
+          <span id="header-subtitle" class="block text-[9px] font-bold tracking-wider text-slate-400 uppercase">LOCAL SHOPPING ITALIA</span>
+        </span>
+      </button>
+
+      <div class="flex items-center gap-1.5">
+        <button id="header-action-btn" onclick="handleHeaderAction()" class="min-h-[40px] px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 border transition active:scale-95 bg-indigo-50 text-[#4F46E5] border-indigo-200">
+          <!-- populated dynamically -->
+        </button>
+        <button onclick="resetDemoData()" title="Ripristina dati demo" aria-label="Ripristina dati demo" class="w-10 h-10 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-100 active:scale-95 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN APPLICATION CONTAINER -->
+  <main id="app-root" class="max-w-6xl mx-auto px-3.5 pt-3 pb-28 min-h-[calc(100vh-120px)]"></main>
+
+  <!-- DEDICATED FULL-SCREEN MAP PAGE -->
+  <section id="fullscreen-map-page" class="hidden fixed inset-0 z-50 bg-[#EEF3F8] flex flex-col">
+    <div id="fullscreen-map-canvas" class="w-full h-full"></div>
+
+    <!-- Floating Top Overlay Bar -->
+    <div class="fixed top-0 inset-x-0 z-[600] px-3 pt-3 pointer-events-none" style="padding-top: calc(var(--safe-top) + 10px);">
+      <div class="max-w-3xl mx-auto flex flex-col gap-2">
+        <div class="pointer-events-auto bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-lg px-2.5 py-2 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <button onclick="closeFullScreenMap()" aria-label="Torna indietro" class="w-11 h-11 rounded-xl flex items-center justify-center text-slate-800 hover:bg-slate-100 active:scale-95 shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            </button>
+            <div class="min-w-0">
+              <div id="fs-map-title" class="font-display font-bold text-sm text-slate-900 truncate">Mappa PACOO • Roma</div>
+              <div id="fs-map-subtitle" class="text-[11px] font-medium text-slate-500 truncate">Esplora i negozi intorno a te</div>
+            </div>
+          </div>
+          <button onclick="requestDeviceLocation(true)" id="fs-gps-btn" class="shrink-0 min-h-[38px] px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-50 text-[#4F46E5] border border-indigo-200 flex items-center gap-1.5 active:scale-95">
+            <span>📍</span><span id="fs-gps-label">Attiva GPS</span>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="pointer-events-auto bg-white/95 backdrop-blur-sm border border-slate-200 rounded-full shadow px-3 py-1.5 flex items-center gap-3 text-[11px] font-semibold text-slate-600">
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#06B6D4]"></span>Platinum</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B]"></span>Gold</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#4F46E5]"></span>Free</span>
+          </div>
+          <button id="fs-focus-toggle" onclick="toggleFullScreenFocus()" class="hidden pointer-events-auto min-h-[34px] px-3 py-1.5 rounded-full text-xs font-bold shadow bg-[#4F46E5] text-white flex items-center gap-1.5 active:scale-95">
+            <span id="fs-focus-toggle-text">Vedi negozi Roma</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODAL / BOTTOM SHEET HOST -->
+  <div id="modal-root" class="hidden fixed inset-0 z-40"></div>
+
+  <!-- TOAST NOTIFICATION HOST -->
+  <div id="toast-root" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[700] w-[92%] max-w-md pointer-events-none flex flex-col gap-2 items-center"></div>
+
+  <!-- FIXED MOBILE BOTTOM NAVIGATION BAR -->
+  <nav id="bottom-nav" class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]" style="padding-bottom: var(--safe-bottom);">
+    <div id="bottom-nav-items" class="max-w-xl mx-auto grid grid-cols-4 px-1 py-1.5"></div>
+  </nav>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CONSTANTS, PLANS, CATEGORIES & SEED DATA
+  // =========================================================================
+  const STORAGE_KEY = 'pacoo_pwa_state_v1';
+  const ROME_CENTER = { lat: 41.9005, lng: 12.4765 };
+  const DAY_MS = 24 * 3600 * 1000;
+
+  const PLANS = {
+    free: {
+      id: 'free',
+      name: 'Piano FREE',
+      tagline: 'Per iniziare',
+      monthly: 0,
+      maxProducts: 10,
+      priorityRank: 1,
+      badgeLabel: 'Piano Free',
+      features: [
+        'Fino a 10 prodotti attivi contemporaneamente',
+        'Presenza standard sulla mappa e nei risultati di ricerca',
+        'Offerte a tempo con ripristino automatico prezzo'
+      ]
+    },
+    gold: {
+      id: 'gold',
+      name: 'Pack GOLD',
+      tagline: 'Più scelto dai negozi di quartiere',
+      monthly: 29,
+      maxProducts: 35,
+      priorityRank: 2,
+      badgeLabel: 'Negozio Consigliato Gold',
+      features: [
+        'Fino a 35 prodotti attivi (+25 slot extra)',
+        'Posizionamento prioritario sopra tutti i negozi Free',
+        'Badge "Negozio Consigliato Gold" e pin evidenziato sulla mappa'
+      ]
+    },
+    platinum: {
+      id: 'platinum',
+      name: 'Pack PLATINUM',
+      tagline: 'Massima visibilità di zona',
+      monthly: 69,
+      maxProducts: 120,
+      priorityRank: 3,
+      badgeLabel: 'Top Partner Platinum',
+      features: [
+        'Fino a 120 prodotti attivi',
+        'Posizionamento #1 assoluto in cima a categoria e zona',
+        'Badge "Top Partner Platinum", pin luminoso prioritario e segnalazione negli "Annunci in Evidenza" Home'
+      ]
+    }
+  };
+
+  const POPULAR_CATEGORIES = [
+    { id: 'Elettronica', icon: '🎧', subtitle: 'Smartphone, Audio & Tech', mostSearched: true },
+    { id: 'Calzature', icon: '👟', subtitle: 'Sneakers, Running & Pelle', mostSearched: true },
+    { id: 'Abbigliamento', icon: '🧥', subtitle: 'Moda, Giacche & Urban', mostSearched: true },
+    { id: 'Sport', icon: '🏃', subtitle: 'Fitness, Outdoor & Gear', mostSearched: true },
+    { id: 'Casa', icon: '🛋️', subtitle: 'Design, Caffè & Cucina', mostSearched: false },
+    { id: 'Bellezza', icon: '✨', subtitle: 'Profumi & Skincare', mostSearched: false },
+    { id: 'Accessori', icon: '👜', subtitle: 'Borse, Pelletteria & Stile', mostSearched: false },
+    { id: 'Alimentari', icon: '🫒', subtitle: 'Gourmet & Prodotti Tipici', mostSearched: false }
+  ];
+
+  const VARIANT_CATEGORIES = new Set(['Abbigliamento', 'Calzature', 'Sport', 'Accessori', 'Elettronica']);
+
+  const PRESET_COLORS = [
+    { name: 'Nero', hex: '#0F172A' },
+    { name: 'Bianco', hex: '#F8FAFC' },
+    { name: 'Blu Navy', hex: '#1E3A8A' },
+    { name: 'Indigo', hex: '#4F46E5' },
+    { name: 'Corallo', hex: '#FF5A1F' },
+    { name: 'Verde Bosco', hex: '#059669' },
+    { name: 'Sabbia', hex: '#D6B88D' },
+    { name: 'Grigio Titanio', hex: '#64748B' }
+  ];
+
+  const APPAREL_SIZES = ['XS', 'S', 'M', 'L', 'XL'];
+  const SHOE_SIZES = ['38', '39', '40', '41', '42', '43', '44', '45'];
+
+  const PRESET_PHOTOS = [
+    { key: 'sneakers', label: 'Sneakers', url: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=640&q=80' },
+    { key: 'headphones', label: 'Audio Tech', url: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=640&q=80' },
+    { key: 'jacket', label: 'Giacca', url: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=640&q=80' },
+    { key: 'bag', label: 'Borsa Pelle', url: 'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?auto=format&fit=crop&w=640&q=80' },
+    { key: 'gourmet', label: 'Gourmet', url: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=640&q=80' }
+  ];
+
+  const MERCHANT_ACCOUNTS = [
+    { username: 'nanetti', password: 'nanetti', shopId: 'shop-real-nanetti' },
+    { username: 'nanettigold', password: 'nanetti', shopId: 'shop-real-nanettigold' },
+    { username: 'nanettiplatinum', password: 'nanetti', shopId: 'shop-real-nanettiplatinum' }
+  ];
+
+  const ITALIAN_REVIEWS = [
+    {
+      name: 'Marco Bellini',
+      shop: 'Titolare "Bellini Sport & Running"',
+      city: 'Bologna',
+      category: 'Sport & Calzature',
+      plan: 'gold',
+      initials: 'MB',
+      quote: 'Con 30 prodotti in vetrina riesco a spingere il fine serie senza svendere online. Ogni settimana entrano clienti che hanno visto le scarpe sulla mappa.'
+    },
+    {
+      name: 'Elena Ferretti',
+      shop: '"TechPoint Roma"',
+      city: 'Roma, Prati',
+      category: 'Elettronica',
+      plan: 'platinum',
+      initials: 'EF',
+      quote: 'Essere sempre in cima ai risultati di zona ci ha ripagato l\'abbonamento in tre giorni. L\'inserimento con codice EAN e timer offerta è immediato.'
+    },
+    {
+      name: 'Davide Conti',
+      shop: '"Bottega del Gusto"',
+      city: 'Milano',
+      category: 'Alimentari',
+      plan: 'free',
+      initials: 'DC',
+      quote: 'Ho iniziato gratis con 10 prodotti per testare il servizio nel mio quartiere: semplicissimo da usare anche dal telefono.'
+    }
+  ];
+
+  function createSeedShops() {
+    return [
+      // 3 Real Platinum Merchant Test Accounts
+      {
+        id: 'shop-real-nanetti', ownerUsername: 'nanetti', name: 'Nanetti Store Roma',
+        planId: 'platinum', billingCycle: 'monthly', category: 'Abbigliamento',
+        city: 'Roma', zone: 'Navona', address: 'Corso Vittorio Emanuele II 118, Roma',
+        lat: 41.8975, lng: 12.4734, phone: '06 6891 4410', hours: 'Lun–Sab 09:30 – 20:00',
+        distanceKm: 0.4, rating: 4.9, reviewsCount: 84,
+        description: 'Concept store romano multibrand con abbigliamento urbano, calzature e accessori selezionati con ritiro rapido in negozio.',
+        isBait: false
+      },
+      {
+        id: 'shop-real-nanettigold', ownerUsername: 'nanettigold', name: 'Nanetti Gold Boutique',
+        planId: 'platinum', billingCycle: 'monthly', category: 'Accessori',
+        city: 'Roma', zone: 'Centro Storico', address: 'Via del Corso 245, Roma',
+        lat: 41.9012, lng: 12.4801, phone: '06 6782 1190', hours: 'Lun–Dom 10:00 – 20:00',
+        distanceKm: 0.3, rating: 4.9, reviewsCount: 62,
+        description: 'Boutique di pelletteria, borse artigianali e moda italiana nel cuore di Via del Corso.',
+        isBait: false
+      },
+      {
+        id: 'shop-real-nanettiplatinum', ownerUsername: 'nanettiplatinum', name: 'Nanetti Platinum Tech & Sport',
+        planId: 'platinum', billingCycle: 'monthly', category: 'Elettronica',
+        city: 'Roma', zone: 'Prati', address: 'Via Cola di Rienzo 156, Roma',
+        lat: 41.9089, lng: 12.4671, phone: '06 3214 8870', hours: 'Lun–Sab 09:30 – 19:30',
+        distanceKm: 0.9, rating: 5.0, reviewsCount: 112,
+        description: 'Elettronica premium, audio Hi-Fi e attrezzatura sportiva tecnica con offerte lampo giornaliere.',
+        isBait: false
+      },
+      // 5 Plausible Showcase Decoy Shops in Rome
+      {
+        id: 'bait-techpoint-roma', ownerUsername: null, name: 'TechPoint Roma',
+        planId: 'platinum', billingCycle: 'monthly', category: 'Elettronica',
+        city: 'Roma', zone: 'Prati', address: 'Via Cola di Rienzo 214, Roma',
+        lat: 41.9094, lng: 12.4648, phone: '06 3241 5509', hours: 'Lun–Sab 09:30 – 19:30',
+        distanceKm: 1.0, rating: 4.9, reviewsCount: 147,
+        description: 'Audio wireless, wearable di nuova generazione e accessori smartphone nel quartiere Prati.',
+        isBait: true
+      },
+      {
+        id: 'bait-bellini-sport', ownerUsername: null, name: 'Bellini Sport & Running Roma',
+        planId: 'gold', billingCycle: 'monthly', category: 'Calzature',
+        city: 'Roma', zone: 'Centro Storico', address: 'Via del Corso 312, Roma',
+        lat: 41.9032, lng: 12.4792, phone: '06 6798 2210', hours: 'Lun–Dom 10:00 – 20:00',
+        distanceKm: 0.5, rating: 4.8, reviewsCount: 119,
+        description: 'Specialisti running, sneakers tecniche e abbigliamento sportivo ad alte prestazioni.',
+        isBait: true
+      },
+      {
+        id: 'bait-atelier-monti', ownerUsername: null, name: 'Atelier Monti Moda',
+        planId: 'gold', billingCycle: 'monthly', category: 'Abbigliamento',
+        city: 'Roma', zone: 'Rione Monti', address: 'Via del Boschetto 72, Roma',
+        lat: 41.8959, lng: 12.4912, phone: '06 4821 3309', hours: 'Mar–Dom 10:30 – 19:30',
+        distanceKm: 1.1, rating: 4.9, reviewsCount: 98,
+        description: 'Boutique indipendente di pelletteria toscana e maglieria Made in Italy nel Rione Monti.',
+        isBait: true
+      },
+      {
+        id: 'bait-sapori-trastevere', ownerUsername: null, name: 'Sapori di Trastevere',
+        planId: 'free', billingCycle: 'monthly', category: 'Alimentari',
+        city: 'Roma', zone: 'Trastevere', address: 'Via della Lungaretta 98, Roma',
+        lat: 41.8895, lng: 12.4728, phone: '06 5812 7731', hours: 'Lun–Dom 08:30 – 20:00',
+        distanceKm: 1.4, rating: 4.8, reviewsCount: 131,
+        description: 'Bottega gastronomica con olio EVO Sabina DOP e specialità artigianali laziali.',
+        isBait: true
+      },
+      {
+        id: 'bait-casa-aroma', ownerUsername: null, name: "Casa & Aroma Campo de' Fiori",
+        planId: 'free', billingCycle: 'monthly', category: 'Casa',
+        city: 'Roma', zone: "Campo de' Fiori", address: 'Via dei Baullari 31, Roma',
+        lat: 41.8956, lng: 12.4722, phone: '06 6880 1129', hours: 'Lun–Sab 10:00 – 19:30',
+        distanceKm: 0.7, rating: 4.7, reviewsCount: 64,
+        description: 'Oggettistica contemporanea, illuminazione di design e profumatori naturali per la casa.',
+        isBait: true
+      }
+    ];
+  }
+
+  function createSeedProducts() {
+    const now = Date.now();
+    return [
+      {
+        id: 'bait-p1', shopId: 'bait-techpoint-roma',
+        name: 'Cuffie Noise Cancelling WH-1000XM5', model: 'SNY-XM5-BLK', ean: '4548736132610',
+        category: 'Elettronica',
+        description: 'Cancellazione attiva del rumore di ultima generazione, 30 ore di autonomia e custodia rigida da viaggio.',
+        imageUrl: PRESET_PHOTOS[1].url, initialPrice: 399.00, offerPrice: 299.00,
+        isOfferActive: true, offerExpiresAt: now + 5 * DAY_MS, offerStatus: 'active',
+        isBait: true, isAvailable: false, soldOutLabel: 'Esaurito in negozio',
+        hasVariants: true, colors: [{ name: 'Nero', hex: '#0F172A' }, { name: 'Sabbia', hex: '#D6B88D' }], sizes: [],
+        createdAt: now - 10 * DAY_MS
+      },
+      {
+        id: 'bait-p2', shopId: 'bait-techpoint-roma',
+        name: 'Smartwatch Titanio GPS Pro 44mm', model: 'TP-W10-44MM', ean: '8051234987652',
+        category: 'Elettronica',
+        description: 'Cassa in titanio, sensore battito avanzato e GPS doppia frequenza per allenamenti outdoor.',
+        imageUrl: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=640&q=80',
+        initialPrice: 449.00, offerPrice: null, isOfferActive: false, offerExpiresAt: null, offerStatus: 'none',
+        isBait: true, isAvailable: false, soldOutLabel: 'Non disponibile',
+        hasVariants: true, colors: [{ name: 'Grigio Titanio', hex: '#64748B' }, { name: 'Nero', hex: '#0F172A' }], sizes: ['S', 'M', 'L'],
+        createdAt: now - 11 * DAY_MS
+      },
+      {
+        id: 'bait-p3', shopId: 'bait-techpoint-roma',
+        name: 'Speaker Bluetooth Portable Studio III', model: 'MRSH-EMB-III', ean: '7340055391207',
+        category: 'Elettronica',
+        description: 'Audio 360° resistente a polvere e schizzi IP67, fino a 32 ore di riproduzione continua.',
+        imageUrl: 'https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?auto=format&fit=crop&w=640&q=80',
+        initialPrice: 179.00, offerPrice: null, isOfferActive: false, offerExpiresAt: null, offerStatus: 'none',
+        isBait: true, isAvailable: false, soldOutLabel: 'Esaurito',
+        hasVariants: true, colors: [{ name: 'Nero', hex: '#0F172A' }], sizes: [],
+        createdAt: now - 12 * DAY_MS
+      },
+      {
+        id: 'bait-p4', shopId: 'bait-bellini-sport',
+        name: 'Sneakers Running Air Velocity 41', model: 'RUN-VEL41-COR', ean: '8032948102934',
+        category: 'Calzature',
+        description: 'Ammortizzazione reattiva a doppia densità per lunghe distanze su asfalto.',
+        imageUrl: PRESET_PHOTOS[0].url, initialPrice: 155.00, offerPrice: 109.00,
+        isOfferActive: true, offerExpiresAt: now + 4 * DAY_MS, offerStatus: 'active',
+        isBait: true, isAvailable: false, soldOutLabel: 'Esaurito – Tutte le taglie',
+        hasVariants: true, colors: [{ name: 'Corallo', hex: '#FF5A1F' }, { name: 'Nero', hex: '#0F172A' }], sizes: ['40', '41', '42', '43', '44'],
+        createdAt: now - 9 * DAY_MS
+      },
+      {
+        id: 'bait-p5', shopId: 'bait-bellini-sport',
+        name: 'Giacca Antivento Running Ultralight', model: 'BS-WIND-2026', ean: '8032948108844',
+        category: 'Sport',
+        description: 'Tessuto idrorepellente ultraleggero con inserti riflettenti ad alta visibilità notturna.',
+        imageUrl: PRESET_PHOTOS[2].url, initialPrice: 98.00, offerPrice: 69.00,
+        isOfferActive: true, offerExpiresAt: now + 3 * DAY_MS, offerStatus: 'active',
+        isBait: true, isAvailable: false, soldOutLabel: 'Non disponibile',
+        hasVariants: true, colors: [{ name: 'Indigo', hex: '#4F46E5' }, { name: 'Verde Bosco', hex: '#059669' }], sizes: ['S', 'M', 'L', 'XL'],
+        createdAt: now - 10 * DAY_MS
+      },
+      {
+        id: 'bait-p6', shopId: 'bait-bellini-sport',
+        name: 'Sneakers Minimal Pelle Bianca "Corso"', model: 'BS-SNK-WHT', ean: '8032948109124',
+        category: 'Calzature',
+        description: 'Pelle pieno fiore con suola cucita e plantare ergonomico traspirante.',
+        imageUrl: 'https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=640&q=80',
+        initialPrice: 139.00, offerPrice: null, isOfferActive: false, offerExpiresAt: null, offerStatus: 'none',
+        isBait: true, isAvailable: false, soldOutLabel: 'Esaurito',
+        hasVariants: true, colors: [{ name: 'Bianco', hex: '#F8FAFC' }], sizes: ['39', '40', '41', '42', '43'],
+        createdAt: now - 13 * DAY_MS
+      },
+      {
+        id: 'bait-p7', shopId: 'bait-atelier-monti',
+        name: 'Borsa a Spalla Pelle Toscana "Firenze"', model: 'AM-PEL-042', ean: '8056712340019',
+        category: 'Accessori',
+        description: 'Conciata al vegetale in Toscana, finiture in ottone spazzolato e tracolla removibile.',
+        imageUrl: PRESET_PHOTOS[3].url, initialPrice: 220.00, offerPrice: 149.00,
+        isOfferActive: true, offerExpiresAt: now + 6 * DAY_MS, offerStatus: 'active',
+        isBait: true, isAvailable: false, soldOutLabel: 'Esaurito in boutique',
+        hasVariants: true, colors: [{ name: 'Nero', hex: '#0F172A' }, { name: 'Sabbia', hex: '#D6B88D' }], sizes: [],
+        createdAt: now - 8 * DAY_MS
+      },
+      {
+        id: 'bait-p8', shopId: 'bait-atelier-monti',
+        name: 'Giacca Sartoriale Lino & Cotone', model: 'AM-JKT-LIN26', ean: '8056712340095',
+        category: 'Abbigliamento',
+        description: 'Taglio contemporaneo sfoderato, ideale per la mezza stagione in città.',
+        imageUrl: 'https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=640&q=80',
+        initialPrice: 185.00, offerPrice: null, isOfferActive: false, offerExpiresAt: null, offerStatus: 'none',
+        isBait: true, isAvailable: false, soldOutLabel: 'Esaurito',
+        hasVariants: true, colors: [{ name: 'Blu Navy', hex: '#1E3A8A' }, { name: 'Sabbia', hex: '#D6B88D' }], sizes: ['S', 'M', 'L'],
+        createdAt: now - 11 * DAY_MS
+      },
+      {
+        id: 'bait-p9', shopId: 'bait-atelier-monti',
+        name: 'Occhiali da Sole Acetato Tartaruga', model: 'AM-SUN-88', ean: '8056712340149',
+        category: 'Accessori',
+        description: 'Lenti polarizzate UV400 con montatura artigianale in acetato italiano.',
+        imageUrl: 'https://images.unsplash.com/photo-1511499767150-a48a237f0083?auto=format&fit=crop&w=640&q=80',
+        initialPrice: 115.00, offerPrice: 79.00, isOfferActive: true, offerExpiresAt: now + 2 * DAY_MS, offerStatus: 'active',
+        isBait: true, isAvailable: false, soldOutLabel: 'Non disponibile',
+        hasVariants: true, colors: [{ name: 'Nero', hex: '#0F172A' }], sizes: [],
+        createdAt: now - 14 * DAY_MS
+      },
+      {
+        id: 'bait-p10', shopId: 'bait-sapori-trastevere',
+        name: 'Olio EVO Sabina DOP Spremitura a Freddo', model: 'ST-EVO-750', ean: '8019482710012',
+        category: 'Alimentari',
+        description: 'Bottiglia numerata da 750ml, raccolto autunnale con note fruttate intense.',
+        imageUrl: PRESET_PHOTOS[4].url, initialPrice: 24.50, offerPrice: null,
+        isOfferActive: false, offerExpiresAt: null, offerStatus: 'none',
+        isBait: true, isAvailable: false, soldOutLabel: 'Esaurito',
+        hasVariants: false, colors: [], sizes: [],
+        createdAt: now - 9 * DAY_MS
+      },
+      {
+        id: 'bait-p11', shopId: 'bait-sapori-trastevere',
+        name: 'Cofanetto Degustazione Tartufo & Miele', model: 'ST-BOX-TRUF', ean: '8019482710081',
+        category: 'Alimentari',
+        description: 'Crema al tartufo nero pregiato, miele di castagno e crostini artigianali.',
+        imageUrl: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=640&q=80',
+        initialPrice: 39.00, offerPrice: 29.00, isOfferActive: true, offerExpiresAt: now + 3 * DAY_MS, offerStatus: 'active',
+        isBait: true, isAvailable: false, soldOutLabel: 'Esaurito',
+        hasVariants: false, colors: [], sizes: [],
+        createdAt: now - 10 * DAY_MS
+      },
+      {
+        id: 'bait-p12', shopId: 'bait-casa-aroma',
+        name: 'Lampada da Tavolo Ricaricabile Ottone', model: 'CA-LMP-09', ean: '8044123900112',
+        category: 'Casa',
+        description: 'Touch dimmer 3 livelli, luce calda 2700K e autonomia fino a 18 ore.',
+        imageUrl: 'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=640&q=80',
+        initialPrice: 78.00, offerPrice: 54.00, isOfferActive: true, offerExpiresAt: now + 4 * DAY_MS, offerStatus: 'active',
+        isBait: true, isAvailable: false, soldOutLabel: 'Non disponibile',
+        hasVariants: false, colors: [], sizes: [],
+        createdAt: now - 8 * DAY_MS
+      },
+      {
+        id: 'bait-p13', shopId: 'bait-casa-aroma',
+        name: 'Diffusore Ambiente Agrumi di Sicilia 500ml', model: 'CA-DIF-AGR', ean: '8044123900259',
+        category: 'Bellezza',
+        description: 'Essenze naturali di bergamotto, zagara e legno di cedro in flacone in vetro satinato.',
+        imageUrl: 'https://images.unsplash.com/photo-1594035910387-fea47794261f?auto=format&fit=crop&w=640&q=80',
+        initialPrice: 44.00, offerPrice: null, isOfferActive: false, offerExpiresAt: null, offerStatus: 'none',
+        isBait: true, isAvailable: false, soldOutLabel: 'Esaurito',
+        hasVariants: false, colors: [], sizes: [],
+        createdAt: now - 12 * DAY_MS
+      }
+    ];
+  }
+
+  // =========================================================================
+  // 2. PERSISTENT & RUNTIME STATE
+  // =========================================================================
+  function defaultProductForm() {
+    return {
+      editingProductId: null,
+      name: '',
+      model: '',
+      ean: '',
+      category: 'Abbigliamento',
+      description: '',
+      imageUrl: PRESET_PHOTOS[2].url,
+      initialPrice: '89.00',
+      enableOffer: true,
+      offerPrice: '64.90',
+      offerDurationLabel: '24 ore',
+      offerExpiresAt: Date.now() + DAY_MS,
+      hasVariants: true,
+      selectedColors: [
+        { name: 'Indigo', hex: '#4F46E5' },
+        { name: 'Nero', hex: '#0F172A' }
+      ],
+      sizePreset: 'apparel',
+      selectedSizes: ['S', 'M', 'L'],
+      customColorName: '',
+      customColorHex: '#7C3AED'
+    };
+  }
+
+  function loadPersisted() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.shops) && Array.isArray(parsed.products) && parsed.shops.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (e) { /* ignore storage parse errors */ }
+    return {
+      shops: createSeedShops(),
+      products: createSeedProducts(),
+      loggedShopId: null
+    };
+  }
+
+  const persisted = loadPersisted();
+
+  const state = {
+    shops: persisted.shops,
+    products: persisted.products,
+    loggedShopId: persisted.loggedShopId,
+
+    mode: 'client', // 'client' | 'merchant'
+    clientTab: 'products', // 'products' | 'shops'
+    selectedShopId: null,
+    selectedProductId: null,
+    isFullScreenMap: false,
+    fsFocusOnUser: false,
+
+    // Geolocation
+    userLocation: null, // { lat, lng, accuracy }
+    isLocating: false,
+    geoPermissionDenied: false,
+
+    // Client Search & Filters (No neighborhood subdivision!)
+    productQuery: '',
+    shopQuery: '',
+    selectedCategory: 'all',
+    sortOption: 'featured', // featured | nearest | price_asc | price_desc | discount_desc
+    priceBand: 'all', // all | under_50 | range_50_150 | over_150
+    minDiscountPct: 0, // 0 | 1 | 20 | 30 | 40
+    maxDistanceKm: null, // null | 1 | 2 | 5
+
+    // Storefront filters
+    sfQuery: '',
+    sfCategory: 'all',
+    sfOnlyOffers: false,
+
+    // Merchant backoffice state
+    merchantTab: 'catalog', // 'catalog' | 'add' | 'plans'
+    merchantCatalogQuery: '',
+    billingCycle: 'monthly', // 'monthly' | 'annual'
+    form: defaultProductForm(),
+
+    // Active modal
+    modal: null // null | { type: 'categories' | 'filters' | 'product_detail' | 'limit_blocked' | 'renew_offer' | 'rename_shop', payload }
+  };
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        shops: state.shops,
+        products: state.products,
+        loggedShopId: state.loggedShopId
+      }));
+    } catch (e) { /* quota fallback */ }
+  }
+
+  // =========================================================================
+  // 3. UTILITIES (SECURITY ESCAPING, GEO MATH, FORMATTING, EAN)
+  // =========================================================================
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeImgUrl(url) {
+    const u = String(url || '').trim();
+    if (/^(https?:\/\/|data:image\/)/i.test(u)) return u;
+    return PRESET_PHOTOS[0].url;
+  }
+
+  function formatPriceIt(val) {
+    const n = Number(val) || 0;
+    return n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+  }
+
+  function calcDiscountPct(initial, offer) {
+    if (!offer || !initial || offer <= 0 || offer >= initial) return 0;
+    return Math.round(((initial - offer) / initial) * 100);
+  }
+
+  function effectivePrice(p) {
+    return (p.isOfferActive && p.offerPrice && p.offerPrice > 0) ? p.offerPrice : p.initialPrice;
+  }
+
+  function effectiveDiscount(p) {
+    return p.isOfferActive ? calcDiscountPct(p.initialPrice, p.offerPrice) : 0;
+  }
+
+  function isProductSoldOut(p) {
+    return Boolean(p.isBait || !p.isAvailable);
+  }
+
+  function formatCountdown(expiresAt) {
+    if (!expiresAt) return '';
+    const diff = expiresAt - Date.now();
+    if (diff <= 0) return 'Scaduta';
+    const totalSec = Math.floor(diff / 1000);
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (v) => String(v).padStart(2, '0');
+    if (days > 0) return `${days}g ${pad(hours)}h ${pad(mins)}m`;
+    if (hours > 0) return `${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+    return `${pad(mins)}m ${pad(secs)}s`;
+  }
+
+  function generateItalianEan13() {
+    let base = '80';
+    for (let i = 0; i < 10; i++) base += Math.floor(Math.random() * 10);
+    let sum = 0;
+    for (let i = 0; i < 12; i++) sum += Number(base[i]) * (i % 2 === 0 ? 1 : 3);
+    const check = (10 - (sum % 10)) % 10;
+    return base + check;
+  }
+
+  function haversineKm(lat1, lng1, lat2, lng2) {
+    const R = 6371;
+    const toRad = (d) => d * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function shopById(id) { return state.shops.find(s => s.id === id) || null; }
+  function productsForShop(shopId) { return state.products.filter(p => p.shopId === shopId); }
+  function loggedMerchant() { return state.loggedShopId ? shopById(state.loggedShopId) : null; }
+
+  function effectiveDistanceKm(shop) {
+    if (!shop) return 0;
+    if (state.userLocation) {
+      return haversineKm(state.userLocation.lat, state.userLocation.lng, shop.lat, shop.lng);
+    }
+    return shop.distanceKm;
+  }
+
+  function activeFiltersCount() {
+    let c = 0;
+    if (state.selectedCategory !== 'all') c++;
+    if (state.priceBand !== 'all') c++;
+    if (state.minDiscountPct > 0) c++;
+    if (state.maxDistanceKm !== null) c++;
+    if (state.sortOption !== 'featured') c++;
+    return c;
+  }
+
+  function showToast(msg) {
+    const root = document.getElementById('toast-root');
+    const el = document.createElement('div');
+    el.className = 'animate-sheet pointer-events-auto bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-2xl shadow-xl border border-slate-700/80 text-center';
+    el.textContent = msg;
+    root.innerHTML = '';
+    root.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 3400);
+  }
+
+  // =========================================================================
+  // 4. REAL-TIME 5-SECOND AUTOMATIC OFFER EXPIRATION ENGINE + 1s TICKER
+  // =========================================================================
+  function runExpirationEngine() {
+    const now = Date.now();
+    let changed = false;
+    const expiredNames = [];
+    state.products.forEach(p => {
+      if (p.isOfferActive && p.offerExpiresAt && p.offerExpiresAt <= now) {
+        p.isOfferActive = false;
+        p.offerPrice = null;
+        p.offerExpiresAt = null;
+        p.offerStatus = 'expired';
+        expiredNames.push(p.name);
+        changed = true;
+      }
+    });
+    if (changed) {
+      saveState();
+      renderApp();
+      expiredNames.forEach(name => {
+        showToast(`Offerta scaduta per "${name}": prezzo pieno ripristinato automaticamente!`);
+      });
+    }
+  }
+
+  setInterval(runExpirationEngine, 5000);
+
+  // Live 1-second DOM countdown updater (no full re-render flicker!)
+  setInterval(() => {
+    document.querySelectorAll('[data-countdown-exp]').forEach(el => {
+      const exp = Number(el.getAttribute('data-countdown-exp'));
+      if (exp) el.textContent = formatCountdown(exp);
+    });
+  }, 1000);
+
+  // =========================================================================
+  // 5. DEVICE GEOLOCATION + LEAFLET MAPS (PREVIEW + FULL SCREEN)
+  // =========================================================================
+  let previewMap = null;
+  let fullScreenMap = null;
+
+  function applyDeviceLocation(lat, lng, accuracy, withFeedback) {
+    state.userLocation = { lat, lng, accuracy: accuracy || 0 };
+    state.isLocating = false;
+    state.geoPermissionDenied = false;
+    state.fsFocusOnUser = true;
+    if (withFeedback) showToast('Posizione GPS rilevata: mappa e distanze aggiornate intorno a te!');
+    renderApp();
+    if (state.isFullScreenMap) initFullScreenMap();
+  }
+
+  window.pacooSetDeviceLocation = (lat, lng, accuracy, withFeedback) => {
+    applyDeviceLocation(Number(lat), Number(lng), Number(accuracy) || 0, Boolean(withFeedback));
+  };
+
+  window.pacooLocationUnavailable = (withFeedback) => {
+    state.isLocating = false;
+    state.geoPermissionDenied = true;
+    updateGpsBadges();
+    if (withFeedback) showToast('Permesso GPS non attivo: mappa centrata su Roma Centro.');
+  };
+
+  function requestDeviceLocation(withFeedback = false) {
+    if (window.PacooAndroid && typeof window.PacooAndroid.requestLocation === 'function') {
+      state.isLocating = true;
+      updateGpsBadges();
+      window.PacooAndroid.requestLocation(Boolean(withFeedback));
+      return;
+    }
+    if (!navigator.geolocation) {
+      if (withFeedback) showToast('Geolocalizzazione non supportata su questo browser: vista su Roma Centro.');
+      return;
+    }
+    state.isLocating = true;
+    updateGpsBadges();
+    navigator.geolocation.getCurrentPosition(
+      (pos) => applyDeviceLocation(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, withFeedback),
+      () => window.pacooLocationUnavailable(withFeedback),
+      { enableHighAccuracy: true, timeout: 9000, maximumAge: 60000 }
+    );
+  }
+
+  function updateGpsBadges() {
+    const fsLabel = document.getElementById('fs-gps-label');
+    if (fsLabel) {
+      fsLabel.textContent = state.isLocating ? 'GPS...' : (state.userLocation ? 'GPS attivo' : 'Attiva GPS');
+    }
+  }
+
+  function mapVisibleShops() {
+    return state.shops.filter(s => s.isBait || productsForShop(s.id).length > 0);
+  }
+
+  function createPinIcon(shop) {
+    const plan = shop.planId || 'free';
+    const symbol = plan === 'platinum' ? '★' : (plan === 'gold' ? '◆' : '●');
+    const size = plan === 'platinum' ? 42 : (plan === 'gold' ? 34 : 28);
+    return L.divIcon({
+      className: '',
+      html: `<div class="pacoo-pin pacoo-pin-${plan}">${symbol}</div>`,
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2]
+    });
+  }
+
+  function createUserIcon() {
+    return L.divIcon({
+      className: '',
+      html: `<div class="pacoo-user-dot"></div>`,
+      iconSize: [18, 18],
+      iconAnchor: [9, 9]
+    });
+  }
+
+  function buildMapPopupHtml(shop) {
+    const prods = productsForShop(shop.id);
+    const offers = prods.filter(p => p.isOfferActive);
+    const dist = effectiveDistanceKm(shop).toFixed(1);
+    const plan = PLANS[shop.planId] || PLANS.free;
+    const badgeCls = shop.planId === 'platinum' ? 'grad-platinum text-white'
+      : shop.planId === 'gold' ? 'grad-gold text-white' : 'bg-slate-100 text-slate-600';
+    return `
+      <div class="p-3.5 font-sans">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeCls}">${esc(plan.badgeLabel)}</span>
+          <span class="text-[11px] font-bold text-[#4F46E5]">📍 ${dist} km</span>
+        </div>
+        <div class="font-display font-bold text-sm text-slate-900">${esc(shop.name)}</div>
+        <div class="text-[11px] text-slate-500 mb-2">${esc(shop.address)}</div>
+        <div class="text-xs font-semibold ${offers.length ? 'text-emerald-700' : 'text-[#4F46E5]'} mb-2.5">
+          ${offers.length ? `● ${prods.length} articoli • ${offers.length} in offerta` : `${prods.length} articoli in vetrina`}
+        </div>
+        <button onclick="openShopFromMap('${esc(shop.id)}')" class="w-full py-2 px-3 rounded-xl bg-[#4F46E5] text-white text-xs font-bold hover:bg-indigo-700 active:scale-95 transition">
+          Visita Vetrina PACOO →
+        </button>
+      </div>
+    `;
+  }
+
+  function mountPreviewMap() {
+    const el = document.getElementById('home-preview-map');
+    if (!el || typeof L === 'undefined') return;
+    if (previewMap) {
+      previewMap.remove();
+      previewMap = null;
+    }
+    const center = state.userLocation
+      ? [state.userLocation.lat, state.userLocation.lng]
+      : [ROME_CENTER.lat, ROME_CENTER.lng];
+
+    previewMap = L.map(el, {
+      center,
+      zoom: 14,
+      zoomControl: false,
+      attributionControl: false,
+      dragging: false,
+      scrollWheelZoom: false,
+      doubleClickZoom: false,
+      boxZoom: false,
+      keyboard: false,
+      tap: false
+    });
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(previewMap);
+
+    mapVisibleShops().forEach(shop => {
+      L.marker([shop.lat, shop.lng], { icon: createPinIcon(shop), interactive: false }).addTo(previewMap);
+    });
+    if (state.userLocation) {
+      L.marker([state.userLocation.lat, state.userLocation.lng], { icon: createUserIcon(), interactive: false }).addTo(previewMap);
+    }
+    setTimeout(() => { if (previewMap) previewMap.invalidateSize(); }, 80);
+  }
+
+  function initFullScreenMap() {
+    const el = document.getElementById('fullscreen-map-canvas');
+    if (!el || typeof L === 'undefined') return;
+    if (fullScreenMap) {
+      fullScreenMap.remove();
+      fullScreenMap = null;
+    }
+
+    const useUser = Boolean(state.fsFocusOnUser && state.userLocation);
+    const center = useUser
+      ? [state.userLocation.lat, state.userLocation.lng]
+      : [ROME_CENTER.lat, ROME_CENTER.lng];
+
+    fullScreenMap = L.map(el, { center, zoom: 14, zoomControl: false });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    }).addTo(fullScreenMap);
+    L.control.zoom({ position: 'bottomright' }).addTo(fullScreenMap);
+
+    mapVisibleShops().forEach(shop => {
+      L.marker([shop.lat, shop.lng], { icon: createPinIcon(shop) })
+        .bindPopup(buildMapPopupHtml(shop))
+        .addTo(fullScreenMap);
+    });
+    if (state.userLocation) {
+      L.marker([state.userLocation.lat, state.userLocation.lng], { icon: createUserIcon() })
+        .bindPopup('<div class="p-3 text-xs font-bold text-slate-800">📍 La tua posizione attuale</div>')
+        .addTo(fullScreenMap);
+    }
+
+    // Update overlay header copy
+    document.getElementById('fs-map-title').textContent = useUser ? 'Mappa • La tua posizione' : 'Mappa PACOO • Roma';
+    document.getElementById('fs-map-subtitle').textContent = state.userLocation
+      ? `GPS attivo (${state.userLocation.lat.toFixed(4)}, ${state.userLocation.lng.toFixed(4)})`
+      : 'Geolocalizzazione disattivata • Vista Roma Centro';
+    document.getElementById('fs-gps-label').textContent = state.userLocation ? 'Aggiorna GPS' : 'Attiva GPS';
+
+    const toggleBtn = document.getElementById('fs-focus-toggle');
+    if (state.userLocation) {
+      toggleBtn.classList.remove('hidden');
+      document.getElementById('fs-focus-toggle-text').textContent = useUser ? '🏪 Vedi negozi Roma' : '📍 Torna su di me';
+    } else {
+      toggleBtn.classList.add('hidden');
+    }
+
+    setTimeout(() => { if (fullScreenMap) fullScreenMap.invalidateSize(); }, 100);
+  }
+
+  // =========================================================================
+  // 6. FILTERING & SORTING ENGINE (NO ZONES! PRICE / DISCOUNT / PROXIMITY)
+  // =========================================================================
+  function getFeaturedSpotlight() {
+    const realPlat = state.products.filter(p => {
+      const s = shopById(p.shopId);
+      return s && s.planId === 'platinum' && !isProductSoldOut(p) && p.isOfferActive;
+    });
+    if (realPlat.length > 0) return realPlat;
+    return [...state.products].sort((a, b) => {
+      const sa = isProductSoldOut(a) ? 1 : 0;
+      const sb = isProductSoldOut(b) ? 1 : 0;
+      if (sa !== sb) return sa - sb;
+      const pa = PLANS[shopById(a.shopId)?.planId]?.priorityRank || 0;
+      const pb = PLANS[shopById(b.shopId)?.planId]?.priorityRank || 0;
+      if (pb !== pa) return pb - pa;
+      return effectiveDiscount(b) - effectiveDiscount(a);
+    }).slice(0, 6);
+  }
+
+  function getFilteredProducts() {
+    const q = state.productQuery.trim().toLowerCase();
+    const list = state.products.filter(p => {
+      const s = shopById(p.shopId);
+      if (!s) return false;
+      if (state.selectedCategory !== 'all' && p.category !== state.selectedCategory) return false;
+
+      const price = effectivePrice(p);
+      if (state.priceBand === 'under_50' && price > 50) return false;
+      if (state.priceBand === 'range_50_150' && (price < 50 || price > 150)) return false;
+      if (state.priceBand === 'over_150' && price < 150) return false;
+
+      if (state.minDiscountPct > 0) {
+        const disc = effectiveDiscount(p);
+        if (state.minDiscountPct === 1) {
+          if (!p.isOfferActive && disc <= 0) return false;
+        } else if (disc < state.minDiscountPct) {
+          return false;
+        }
+      }
+
+      if (state.maxDistanceKm !== null && effectiveDistanceKm(s) > state.maxDistanceKm) return false;
+
+      if (q) {
+        const hay = `${p.name} ${p.model} ${p.ean} ${p.category} ${s.name}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return list.sort((a, b) => {
+      const sa = shopById(a.shopId);
+      const sb = shopById(b.shopId);
+      const soldA = isProductSoldOut(a) ? 1 : 0;
+      const soldB = isProductSoldOut(b) ? 1 : 0;
+      if (state.sortOption === 'nearest') {
+        const d = effectiveDistanceKm(sa) - effectiveDistanceKm(sb);
+        if (Math.abs(d) > 0.01) return d;
+        return soldA - soldB;
+      }
+      if (state.sortOption === 'price_asc') return effectivePrice(a) - effectivePrice(b);
+      if (state.sortOption === 'price_desc') return effectivePrice(b) - effectivePrice(a);
+      if (state.sortOption === 'discount_desc') {
+        const dd = effectiveDiscount(b) - effectiveDiscount(a);
+        if (dd !== 0) return dd;
+        return effectivePrice(a) - effectivePrice(b);
+      }
+      // featured default: real stock #1, then Platinum -> Gold -> Free, then active offers, then newest
+      if (soldA !== soldB) return soldA - soldB;
+      const rankDiff = (PLANS[sb?.planId]?.priorityRank || 0) - (PLANS[sa?.planId]?.priorityRank || 0);
+      if (rankDiff !== 0) return rankDiff;
+      const offerDiff = (b.isOfferActive ? 1 : 0) - (a.isOfferActive ? 1 : 0);
+      if (offerDiff !== 0) return offerDiff;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  }
+
+  function getFilteredShops() {
+    const q = state.shopQuery.trim().toLowerCase();
+    const list = state.shops.filter(s => {
+      const prods = productsForShop(s.id);
+      if (!s.isBait && prods.length === 0 && !q) return false;
+      if (state.selectedCategory !== 'all' && s.category !== state.selectedCategory && !prods.some(p => p.category === state.selectedCategory)) return false;
+      if (state.maxDistanceKm !== null && effectiveDistanceKm(s) > state.maxDistanceKm) return false;
+      if (q) {
+        const hay = `${s.name} ${s.address} ${s.category} ${s.city} ${s.ownerUsername || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return list.sort((a, b) => {
+      if (state.sortOption === 'nearest') return effectiveDistanceKm(a) - effectiveDistanceKm(b);
+      const stockA = productsForShop(a.id).some(p => !isProductSoldOut(p)) ? 1 : 0;
+      const stockB = productsForShop(b.id).some(p => !isProductSoldOut(p)) ? 1 : 0;
+      if (stockB !== stockA) return stockB - stockA;
+      const rankDiff = (PLANS[b.planId]?.priorityRank || 0) - (PLANS[a.planId]?.priorityRank || 0);
+      if (rankDiff !== 0) return rankDiff;
+      return effectiveDistanceKm(a) - effectiveDistanceKm(b);
+    });
+  }
+
+  // =========================================================================
+  // 7. HTML COMPONENT RENDERERS
+  // =========================================================================
+  function renderPlanBadge(planId, compact = false) {
+    const p = PLANS[planId] || PLANS.free;
+    const pad = compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-xs';
+    if (planId === 'platinum') {
+      return `<span class="inline-flex items-center gap-1 rounded-full font-bold text-white grad-platinum ${pad}">★ ${compact ? 'PLATINUM' : esc(p.badgeLabel)}</span>`;
+    }
+    if (planId === 'gold') {
+      return `<span class="inline-flex items-center gap-1 rounded-full font-bold text-white grad-gold ${pad}">◆ ${compact ? 'GOLD' : esc(p.badgeLabel)}</span>`;
+    }
+    return `<span class="inline-flex items-center gap-1 rounded-full font-bold bg-slate-100 text-slate-600 border border-slate-200 ${pad}">${esc(p.badgeLabel)}</span>`;
+  }
+
+  // Clean Product Card — NEVER shows "ESAURITO" / "NON DISPONIBILE" outside the detail modal!
+  function renderProductCard(prod, shop, isPreview = false) {
+    const disc = effectiveDiscount(prod);
+    const planId = shop?.planId || 'free';
+    const borderCls = planId === 'platinum' ? 'border-cyan-200' : (planId === 'gold' ? 'border-amber-200' : 'border-slate-200');
+    const dist = shop ? effectiveDistanceKm(shop).toFixed(1) : null;
+    const clickAttr = isPreview ? '' : `onclick="openProductDetail('${esc(prod.id)}')"`;
+
+    const variantsHtml = (prod.hasVariants && ((prod.colors && prod.colors.length) || (prod.sizes && prod.sizes.length))) ? `
+      <div class="flex items-center flex-wrap gap-1.5 mt-2">
+        ${(prod.colors || []).slice(0, 4).map(c => `<span title="${esc(c.name)}" class="w-3.5 h-3.5 rounded-full border border-slate-300 inline-block" style="background:${esc(c.hex)}"></span>`).join('')}
+        ${(prod.sizes || []).slice(0, 4).map(sz => `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600">${esc(sz)}</span>`).join('')}
+      </div>` : '';
+
+    return `
+      <article ${clickAttr} class="bg-white rounded-3xl border ${borderCls} shadow-sm hover:shadow-md transition overflow-hidden ${isPreview ? '' : 'cursor-pointer active:scale-[0.99]'}">
+        <div class="relative aspect-[4/3] bg-indigo-50 overflow-hidden">
+          <img src="${esc(safeImgUrl(prod.imageUrl))}" alt="${esc(prod.name)}" class="w-full h-full object-cover" loading="lazy" />
+          ${prod.isOfferActive && disc > 0 ? `
+            <div class="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+              <span class="grad-coral text-white text-[11px] font-extrabold px-2.5 py-1 rounded-full shadow-sm">⚡ -${disc}%</span>
+              ${prod.offerExpiresAt ? `<span class="bg-slate-900/85 text-white text-[10px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">⏱ <span data-countdown-exp="${prod.offerExpiresAt}">${formatCountdown(prod.offerExpiresAt)}</span></span>` : ''}
+            </div>` : ''}
+          ${planId !== 'free' ? `<div class="absolute top-2.5 right-2.5">${renderPlanBadge(planId, true)}</div>` : ''}
+          <span class="absolute bottom-2.5 left-2.5 bg-white/95 text-slate-800 text-[10px] font-bold px-2.5 py-1 rounded-full shadow-sm">${esc(prod.category)}</span>
+        </div>
+        <div class="p-3.5">
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="font-mono text-slate-400 truncate">${esc(prod.model || 'MOD-STD')}</span>
+            ${dist ? `<span class="font-bold text-[#4F46E5] shrink-0">📍 ${dist} km</span>` : ''}
+          </div>
+          <h3 class="font-display font-bold text-base text-slate-900 mt-1 line-clamp-2 leading-snug">${esc(prod.name || 'Nome prodotto in anteprima')}</h3>
+          ${variantsHtml}
+          <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-end justify-between gap-2">
+            <div>
+              ${prod.isOfferActive && prod.offerPrice ? `
+                <div class="text-xs text-slate-400 line-through">${formatPriceIt(prod.initialPrice)}</div>
+                <div class="font-display text-xl font-extrabold text-[#FF5A1F] leading-none">${formatPriceIt(prod.offerPrice)}</div>
+              ` : `
+                <div class="text-[10px] font-semibold text-slate-400">Prezzo vetrina</div>
+                <div class="font-display text-xl font-extrabold text-slate-900 leading-none">${formatPriceIt(prod.initialPrice)}</div>
+              `}
+            </div>
+            ${shop && !isPreview ? `
+              <button onclick="event.stopPropagation(); openStorefront('${esc(shop.id)}')" class="text-right rounded-xl px-1.5 py-1 hover:bg-slate-50 transition">
+                <div class="text-xs font-bold text-slate-800 max-w-[140px] truncate">${esc(shop.name)}</div>
+                <div class="text-[10px] text-slate-400">${esc(shop.city)}</div>
+              </button>` : ''}
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderShopCard(shop) {
+    const prods = productsForShop(shop.id);
+    const offers = prods.filter(p => p.isOfferActive).length;
+    const dist = effectiveDistanceKm(shop).toFixed(1);
+    const barCls = shop.planId === 'platinum' ? 'grad-platinum' : (shop.planId === 'gold' ? 'grad-gold' : '');
+    const borderCls = shop.planId === 'platinum' ? 'border-cyan-300' : (shop.planId === 'gold' ? 'border-amber-300' : 'border-slate-200');
+    return `
+      <article onclick="openStorefront('${esc(shop.id)}')" class="bg-white rounded-3xl border ${borderCls} shadow-sm hover:shadow-md transition overflow-hidden cursor-pointer active:scale-[0.99]">
+        ${barCls ? `<div class="h-1.5 w-full ${barCls}"></div>` : ''}
+        <div class="p-4">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap mb-1.5">
+                ${renderPlanBadge(shop.planId, true)}
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-[#4F46E5]">${esc(shop.category)}</span>
+              </div>
+              <h3 class="font-display font-bold text-lg text-slate-900 truncate">${esc(shop.name)}</h3>
+              <p class="text-xs text-slate-500 mt-0.5 truncate">📍 ${esc(shop.address)}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-700">★ ${shop.rating.toFixed(1)}</span>
+              <div class="text-[11px] font-semibold text-slate-400 mt-1">${dist} km</div>
+            </div>
+          </div>
+          <p class="text-xs text-slate-500 mt-2 line-clamp-2">${esc(shop.description)}</p>
+          <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2.5 py-1 rounded-xl bg-indigo-50 text-[#4F46E5] text-[11px] font-bold">${prods.length} articoli in vetrina</span>
+              ${offers > 0 ? `<span class="px-2.5 py-1 rounded-xl bg-orange-50 text-[#FF5A1F] text-[11px] font-bold">⚡ ${offers} offerte</span>` : ''}
+            </div>
+            <span class="text-xs font-bold text-[#4F46E5] shrink-0">Vetrina →</span>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderSocialProofSection(merchantContext = false) {
+    return `
+      <section class="space-y-4">
+        <div class="rounded-3xl grad-primary p-5 text-white shadow-md space-y-3.5">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[10px] font-extrabold tracking-wider uppercase">
+            📈 PACOO RETAIL NETWORK ITALIA 2026
+          </span>
+          <h2 class="font-display text-2xl font-extrabold leading-tight">
+            ${merchantContext ? 'I numeri reali dei negozianti su PACOO' : 'Lo shopping locale corre veloce con PACOO'}
+          </h2>
+          <p class="text-xs text-white/85 leading-relaxed">
+            Trasformiamo le ricerche locali da smartphone in visite reali nel punto vendita, senza commissioni sulle vendite.
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+            <div class="bg-white/15 border border-white/20 rounded-2xl p-3.5">
+              <div class="font-display text-2xl font-extrabold">1.450+</div>
+              <div class="text-xs text-white/90 mt-0.5">Oltre 1.450 negozi locali attivi in tutta Italia</div>
+            </div>
+            <div class="bg-white/15 border border-white/20 rounded-2xl p-3.5">
+              <div class="font-display text-2xl font-extrabold text-emerald-300">94%</div>
+              <div class="text-xs text-white/90 mt-0.5">94% di commercianti soddisfatti dopo i primi 60 giorni</div>
+            </div>
+            <div class="bg-white/15 border border-white/20 rounded-2xl p-3.5">
+              <div class="font-display text-2xl font-extrabold text-amber-300">+38%</div>
+              <div class="text-xs text-white/90 mt-0.5">+38% di visite in negozio generate dalle offerte lampo locali</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <h3 class="font-display text-lg font-extrabold text-slate-900">Cosa dicono i rivenditori italiani</h3>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            ${ITALIAN_REVIEWS.map(r => {
+              const avCls = r.plan === 'platinum' ? 'grad-platinum' : (r.plan === 'gold' ? 'grad-gold' : 'grad-primary');
+              return `
+                <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-3">
+                  <div>
+                    <div class="flex items-center justify-between gap-2 mb-2.5">
+                      <span class="text-amber-400 text-sm tracking-tight">★★★★★</span>
+                      ${renderPlanBadge(r.plan, true)}
+                    </div>
+                    <p class="text-xs text-slate-600 italic leading-relaxed">"${esc(r.quote)}"</p>
+                  </div>
+                  <div class="pt-2.5 border-t border-slate-100 flex items-center gap-2.5">
+                    <span class="w-10 h-10 rounded-xl ${avCls} text-white font-display font-bold text-xs flex items-center justify-center shrink-0">${esc(r.initials)}</span>
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-slate-900 truncate">${esc(r.name)}</div>
+                      <div class="text-[11px] text-slate-500 truncate">${esc(r.shop)} (${esc(r.city)})</div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  // =========================================================================
+  // 8. CLIENT DISCOVERY HOME + STOREFRONT RENDERERS
+  // =========================================================================
+  function renderClientView() {
+    if (state.selectedShopId) {
+      return renderShopStorefront(shopById(state.selectedShopId));
+    }
+
+    const spotlight = getFeaturedSpotlight();
+    const products = getFilteredProducts();
+    const shops = getFilteredShops();
+    const filtersBadge = activeFiltersCount();
+    const isProd = state.clientTab === 'products';
+    const gpsActive = Boolean(state.userLocation);
+    const totalVisibleShops = mapVisibleShops().length;
+
+    const mapPreviewHtml = `
+      <section class="bg-white rounded-[26px] border-2 border-indigo-100 shadow-md overflow-hidden">
+        <div class="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-white">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-9 h-9 rounded-xl ${gpsActive ? 'grad-platinum' : 'grad-primary'} text-white flex items-center justify-center text-base shrink-0">
+              ${gpsActive ? '📍' : '🗺️'}
+            </span>
+            <div class="min-w-0">
+              <div class="font-display font-bold text-sm text-slate-900 truncate">${gpsActive ? 'Mappa intorno a te' : 'Mappa Negozi & Offerte'}</div>
+              <div class="text-[11px] font-medium ${gpsActive ? 'text-emerald-700' : 'text-slate-400'} truncate">
+                ${state.isLocating ? 'Rilevamento posizione GPS...' : (gpsActive ? `GPS attivo • ${totalVisibleShops} negozi sulla mappa` : `Roma Centro • ${totalVisibleShops} negozi locali`)}
+              </div>
+            </div>
+          </div>
+          <button onclick="requestDeviceLocation(true)" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold border transition active:scale-95 ${gpsActive ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-indigo-50 text-[#4F46E5] border-indigo-200'}">
+            ${state.isLocating ? 'GPS...' : (gpsActive ? 'Aggiorna GPS' : 'Attiva GPS')}
+          </button>
+        </div>
+
+        <div onclick="openFullScreenMap()" class="relative h-[215px] w-full cursor-pointer bg-[#EEF3F8] group">
+          <div id="home-preview-map" class="w-full h-full pointer-events-none"></div>
+          <div class="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-900/60 to-transparent pointer-events-none"></div>
+          <div class="absolute inset-x-3 bottom-3 flex items-center justify-between gap-2 z-[400]">
+            <div class="bg-white/95 backdrop-blur-sm rounded-full px-3 py-1.5 shadow flex items-center gap-2.5 text-[10px] font-bold text-slate-600">
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#06B6D4]"></span>Platinum</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#F59E0B]"></span>Gold</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#4F46E5]"></span>Free</span>
+            </div>
+            <button onclick="event.stopPropagation(); openFullScreenMap()" class="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#4F46E5] text-white text-xs font-bold shadow-lg flex items-center gap-1.5 group-hover:bg-indigo-700 active:scale-95 transition">
+              <span>⛶</span><span>Schermo intero</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    `;
+
+    const spotlightHtml = spotlight.length ? `
+      <section class="space-y-2.5">
+        <div class="flex items-center gap-2.5">
+          <span class="w-8 h-8 rounded-xl grad-platinum text-white flex items-center justify-center text-sm font-bold shrink-0">★</span>
+          <div>
+            <h2 class="font-display font-extrabold text-base text-slate-900 leading-tight">Annunci in Evidenza</h2>
+            <p class="text-[11px] text-slate-400">Le migliori selezioni e offerte dei negozi partner</p>
+          </div>
+        </div>
+        <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          ${spotlight.map(p => {
+            const s = shopById(p.shopId);
+            const disc = effectiveDiscount(p);
+            return `
+              <div onclick="openProductDetail('${esc(p.id)}')" class="shrink-0 w-[268px] bg-white rounded-[22px] border border-cyan-200 shadow-sm p-2.5 flex items-center gap-2.5 cursor-pointer active:scale-[0.98] transition">
+                <div class="relative w-[74px] h-[74px] rounded-2xl overflow-hidden bg-indigo-50 shrink-0">
+                  <img src="${esc(safeImgUrl(p.imageUrl))}" alt="${esc(p.name)}" class="w-full h-full object-cover" />
+                  ${disc > 0 ? `<span class="absolute top-1 left-1 grad-coral text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">-${disc}%</span>` : ''}
+                </div>
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <span class="inline-block px-2 py-0.5 rounded-full bg-cyan-50 text-blue-600 text-[10px] font-bold max-w-full truncate">${esc(s?.name || 'Partner PACOO')}</span>
+                  <div class="font-display font-bold text-xs text-slate-900 truncate">${esc(p.name)}</div>
+                  <div class="flex items-baseline gap-1.5">
+                    ${p.isOfferActive && p.offerPrice
+                      ? `<span class="font-display font-extrabold text-sm text-[#FF5A1F]">${formatPriceIt(p.offerPrice)}</span><span class="text-[10px] text-slate-400 line-through">${formatPriceIt(p.initialPrice)}</span>`
+                      : `<span class="font-display font-extrabold text-sm text-slate-900">${formatPriceIt(p.initialPrice)}</span>`}
+                  </div>
+                  <div class="text-[10px] font-semibold text-slate-400">
+                    ${p.isOfferActive && p.offerExpiresAt ? `⏱ <span data-countdown-exp="${p.offerExpiresAt}">${formatCountdown(p.offerExpiresAt)}</span>` : esc(p.category)}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
+    ` : '';
+
+    const searchAndFiltersHtml = `
+      <section class="bg-white rounded-3xl border border-slate-200 shadow-sm p-3.5 space-y-3">
+        <!-- Dual Search Tabs -->
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100">
+          <button onclick="setClientTab('products')" class="min-h-[42px] rounded-xl text-xs font-bold transition ${isProd ? 'grad-primary text-white shadow-sm' : 'text-slate-600'}">
+            🔍 Cerca Prodotti
+          </button>
+          <button onclick="setClientTab('shops')" class="min-h-[42px] rounded-xl text-xs font-bold transition ${!isProd ? 'grad-primary text-white shadow-sm' : 'text-slate-600'}">
+            🏪 Cerca Negozi
+          </button>
+        </div>
+
+        <!-- Search Box -->
+        <div class="relative">
+          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#4F46E5]">🔎</span>
+          <input id="client-search-input" type="text"
+            value="${esc(isProd ? state.productQuery : state.shopQuery)}"
+            oninput="updateClientQuery(this.value)"
+            placeholder="${isProd ? 'Nome prodotto, modello o codice EAN...' : 'Nome negozio, indirizzo o categoria...'}"
+            class="w-full pl-10 pr-10 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#4F46E5]" />
+          ${(isProd ? state.productQuery : state.shopQuery) ? `<button onclick="updateClientQuery('')" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 font-bold text-sm px-1">✕</button>` : ''}
+        </div>
+
+        <!-- Dedicated Categories Menu + Advanced Filters Buttons -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="openModal('categories')" class="min-h-[40px] px-3.5 py-2 rounded-full text-xs font-bold border flex items-center gap-1.5 transition active:scale-95 ${state.selectedCategory !== 'all' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-indigo-50 text-[#4F46E5] border-indigo-200'}">
+            <span>☰</span><span>${state.selectedCategory !== 'all' ? esc(state.selectedCategory) : 'Menù Categorie'}</span>
+          </button>
+          <button onclick="openModal('filters')" class="min-h-[40px] px-3.5 py-2 rounded-full text-xs font-bold border flex items-center gap-1.5 transition active:scale-95 ${filtersBadge > 0 ? 'bg-orange-50 text-[#FF5A1F] border-orange-200' : 'bg-slate-50 text-slate-700 border-slate-200'}">
+            <span>🎛️</span><span>${filtersBadge > 0 ? `Filtri (${filtersBadge})` : 'Prezzo & Filtri'}</span>
+          </button>
+        </div>
+
+        <!-- Most-Searched Quick Categories -->
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button onclick="selectCategory('all')" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold border transition ${state.selectedCategory === 'all' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-white text-slate-600 border-slate-200'}">
+            Tutte
+          </button>
+          ${POPULAR_CATEGORIES.map(c => {
+            const sel = state.selectedCategory === c.id;
+            return `<button onclick="selectCategory('${esc(c.id)}')" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1 transition ${sel ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-white text-slate-600 border-slate-200'}"><span>${c.icon}</span><span>${esc(c.id)}</span></button>`;
+          }).join('')}
+        </div>
+
+        <!-- 1-Tap Quick Sort / Filter Row: Vicinanza, Prezzo, Scontistica -->
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+          <button onclick="quickToggleNearest()" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold border transition ${(state.sortOption === 'nearest' || state.maxDistanceKm !== null) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+            📍 ${state.maxDistanceKm ? `Entro ${state.maxDistanceKm} km` : 'Più vicini'}
+          </button>
+          <button onclick="quickCyclePriceSort()" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold border transition ${(state.sortOption === 'price_asc' || state.sortOption === 'price_desc' || state.priceBand !== 'all') ? 'bg-indigo-50 text-[#4F46E5] border-indigo-200' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+            💶 ${state.sortOption === 'price_asc' ? 'Prezzo ↑' : (state.sortOption === 'price_desc' ? 'Prezzo ↓' : 'Prezzo')}
+          </button>
+          <button onclick="quickToggleDiscount()" class="shrink-0 min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold border transition ${(state.minDiscountPct > 0 || state.sortOption === 'discount_desc') ? 'bg-orange-50 text-[#FF5A1F] border-orange-200' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+            🏷️ ${state.minDiscountPct >= 20 ? `Sconto -${state.minDiscountPct}%+` : 'Scontistica %'}
+          </button>
+        </div>
+      </section>
+    `;
+
+    const sortLabels = {
+      featured: 'In evidenza', nearest: 'Più vicini',
+      price_asc: 'Prezzo crescente', price_desc: 'Prezzo decrescente', discount_desc: 'Sconto maggiore'
+    };
+
+    const resultsHtml = isProd ? (
+      products.length === 0 ? `
+        <div class="bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-2">
+          <div class="text-3xl">🔍</div>
+          <div class="font-display font-bold text-slate-900">Nessun prodotto trovato</div>
+          <p class="text-xs text-slate-500">Prova a modificare fascia di prezzo, sconto, distanza o categoria.</p>
+          <button onclick="clearClientFilters()" class="mt-2 px-4 py-2 rounded-full bg-indigo-50 text-[#4F46E5] text-xs font-bold">Azzera Filtri</button>
+        </div>
+      ` : `
+        <div class="flex items-center justify-between pt-1">
+          <h2 class="font-display font-extrabold text-base text-slate-900">
+            ${state.selectedCategory !== 'all' ? `${esc(state.selectedCategory)} • ${products.length} annunci` : `Annunci locali • ${products.length} risultati`}
+          </h2>
+          <span class="text-xs font-bold text-[#4F46E5]">${sortLabels[state.sortOption]}</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          ${products.map(p => renderProductCard(p, shopById(p.shopId))).join('')}
+        </div>
+      `
+    ) : `
+      <div class="flex items-center justify-between pt-1">
+        <h2 class="font-display font-extrabold text-base text-slate-900">${shops.length} negozi locali su PACOO</h2>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        ${shops.map(s => renderShopCard(s)).join('')}
+      </div>
+    `;
+
+    // Dedicated Area Rivenditori Card at the VERY BOTTOM of Client Home
+    const bottomMerchantCard = `
+      <section class="bg-slate-900 rounded-[26px] p-5 text-white shadow-lg border border-indigo-400/20 space-y-3">
+        <span class="inline-block px-3 py-1 rounded-full bg-white/15 text-indigo-200 text-[10px] font-extrabold tracking-wider uppercase">
+          AREA RIVENDITORI & PARTNER
+        </span>
+        <h3 class="font-display text-xl font-extrabold leading-snug">Hai un negozio locale? Entra nel Backoffice PACOO</h3>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Accedi con i 3 account Platinum di test (<strong class="text-white">nanetti</strong>, <strong class="text-white">nanettigold</strong>, <strong class="text-white">nanettiplatinum</strong> • pass: <strong class="text-white">nanetti</strong>) per pubblicare prodotti reali #1, attivare offerte lampo automatiche e testare i piani Free, Gold e Platinum.
+        </p>
+        <button onclick="switchMode('merchant')" class="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-white text-[#4F46E5] font-display font-extrabold text-sm shadow active:scale-[0.98] transition">
+          🔐 Accedi all'Area Rivenditori →
+        </button>
+      </section>
+    `;
+
+    return `
+      <div class="space-y-4">
+        ${mapPreviewHtml}
+        ${spotlightHtml}
+        ${searchAndFiltersHtml}
+        ${resultsHtml}
+        ${renderSocialProofSection(false)}
+        ${bottomMerchantCard}
+      </div>
+    `;
+  }
+
+  function renderShopStorefront(shop) {
+    if (!shop) { state.selectedShopId = null; return renderClientView(); }
+    const allProds = productsForShop(shop.id);
+    const cats = [...new Set(allProds.map(p => p.category))];
+    const q = state.sfQuery.trim().toLowerCase();
+    const filtered = allProds.filter(p => {
+      if (state.sfCategory !== 'all' && p.category !== state.sfCategory) return false;
+      if (state.sfOnlyOffers && !p.isOfferActive) return false;
+      if (q && !`${p.name} ${p.model} ${p.ean} ${p.description}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const heroGrad = shop.planId === 'platinum' ? 'grad-platinum' : (shop.planId === 'gold' ? 'grad-gold' : 'grad-primary');
+    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${shop.lat},${shop.lng}`;
+
+    return `
+      <div class="space-y-4">
+        <button onclick="closeStorefront()" class="min-h-[42px] px-4 py-2 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-800 shadow-sm active:scale-95">
+          ← Torna a ricerca e mappa
+        </button>
+
+        <section class="bg-white rounded-[26px] border border-slate-200 shadow-sm overflow-hidden">
+          <div class="${heroGrad} p-5 text-white space-y-2.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              ${renderPlanBadge(shop.planId)}
+              <span class="px-2.5 py-1 rounded-full bg-white/20 text-xs font-bold">${esc(shop.category)}</span>
+            </div>
+            <h1 class="font-display text-2xl font-extrabold">${esc(shop.name)}</h1>
+            <p class="text-xs text-white/90 leading-relaxed">${esc(shop.description)}</p>
+            <div class="flex items-center gap-4 text-xs font-semibold pt-1 flex-wrap">
+              <span>⭐ ${shop.rating.toFixed(1)} (${shop.reviewsCount})</span>
+              <span>🕒 ${esc(shop.hours)}</span>
+            </div>
+          </div>
+          <div class="p-4 space-y-2.5">
+            <div class="text-sm font-bold text-slate-800">📍 ${esc(shop.address)} (${effectiveDistanceKm(shop).toFixed(1)} km)</div>
+            <div class="text-xs text-slate-500">📞 ${esc(shop.phone)}</div>
+            <a href="${mapsUrl}" target="_blank" rel="noopener" class="block w-full text-center min-h-[46px] py-3 rounded-2xl bg-[#4F46E5] text-white text-xs font-bold shadow-sm">
+              🧭 Indicazioni Stradali
+            </a>
+          </div>
+        </section>
+
+        <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2.5">
+          <input id="sf-search-input" type="text" value="${esc(state.sfQuery)}" oninput="state.sfQuery=this.value; renderApp(false)" placeholder="Cerca nel catalogo di ${esc(shop.name)}..." class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-[#4F46E5]" />
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+            <button onclick="state.sfCategory='all'; renderApp()" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ${state.sfCategory === 'all' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-white text-slate-600 border-slate-200'}">Tutti (${allProds.length})</button>
+            ${cats.map(c => `<button onclick="state.sfCategory='${esc(c)}'; renderApp()" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ${state.sfCategory === c ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-white text-slate-600 border-slate-200'}">${esc(c)}</button>`).join('')}
+            <button onclick="state.sfOnlyOffers=!state.sfOnlyOffers; renderApp()" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ${state.sfOnlyOffers ? 'bg-orange-50 text-[#FF5A1F] border-orange-200' : 'bg-white text-slate-600 border-slate-200'}">⚡ Solo Offerte</button>
+          </div>
+        </section>
+
+        ${filtered.length === 0 ? `
+          <div class="bg-white rounded-3xl border border-slate-200 p-6 text-center text-sm text-slate-500">Nessun prodotto con questi filtri.</div>
+        ` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            ${filtered.map(p => renderProductCard(p, shop)).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 9. MERCHANT BACKOFFICE (LOGIN, CATALOG, PRODUCT EDITOR, PLANS)
+  // =========================================================================
+  function renderMerchantView() {
+    const merchant = loggedMerchant();
+    if (!merchant) return renderMerchantLogin();
+
+    const prods = productsForShop(merchant.id);
+    const plan = PLANS[merchant.planId] || PLANS.free;
+    const used = prods.length;
+    const max = plan.maxProducts;
+    const pct = Math.min(100, Math.round((used / max) * 100));
+    const atLimit = used >= max;
+
+    const headerCard = `
+      <section class="bg-white rounded-[26px] border-2 ${atLimit ? 'border-rose-200' : 'border-cyan-200'} shadow-sm p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap mb-1">
+              <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-[#4F46E5] font-mono text-[11px] font-bold">@${esc(merchant.ownerUsername || 'partner')}</span>
+              ${renderPlanBadge(merchant.planId, true)}
+            </div>
+            <div class="flex items-center gap-1.5">
+              <h1 class="font-display font-extrabold text-xl text-slate-900 truncate">${esc(merchant.name)}</h1>
+              <button onclick="openModal('rename_shop')" title="Rinomina negozio" class="w-8 h-8 rounded-full hover:bg-indigo-50 text-[#4F46E5] flex items-center justify-center shrink-0">✏️</button>
+            </div>
+            <p class="text-xs text-slate-400 truncate">${esc(merchant.address)}</p>
+          </div>
+          <button onclick="logoutMerchant()" class="shrink-0 min-h-[38px] px-3 py-1.5 rounded-full border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50">Cambia</button>
+        </div>
+
+        <div class="rounded-2xl ${atLimit ? 'bg-rose-50' : 'bg-slate-50'} p-3 space-y-1.5">
+          <div class="flex items-center justify-between text-xs font-bold">
+            <span class="${atLimit ? 'text-rose-600' : 'text-slate-600'}">Slot Prodotti Attivi (${esc(plan.name)})</span>
+            <span class="${atLimit ? 'text-rose-600' : 'text-[#4F46E5]'}">${used} / ${max}</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-white overflow-hidden">
+            <div class="h-full rounded-full ${atLimit ? 'bg-rose-500' : 'grad-primary'}" style="width:${pct}%"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          ${used < 9 ? `<button onclick="simulateNineProducts()" class="min-h-[42px] px-3 py-2 rounded-2xl border border-indigo-200 bg-indigo-50/50 text-[#4F46E5] text-xs font-bold active:scale-95">✨ Simula 9 Prodotti</button>` : ''}
+          <button onclick="setMerchantTab('plans')" class="${used >= 9 ? 'col-span-2' : ''} min-h-[42px] px-3 py-2 rounded-2xl border border-cyan-200 bg-cyan-50/50 text-blue-600 text-xs font-bold active:scale-95">★ Cambia Piano</button>
+        </div>
+      </section>
+
+      <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200">
+        <button onclick="setMerchantTab('catalog')" class="min-h-[42px] rounded-xl text-xs font-bold transition ${state.merchantTab === 'catalog' ? 'grad-primary text-white shadow-sm' : 'text-slate-600'}">Catalogo (${used})</button>
+        <button onclick="tryOpenAddProduct()" class="min-h-[42px] rounded-xl text-xs font-bold transition ${state.merchantTab === 'add' ? 'grad-primary text-white shadow-sm' : 'text-slate-600'}">+ Inserisci</button>
+        <button onclick="setMerchantTab('plans')" class="min-h-[42px] rounded-xl text-xs font-bold transition ${state.merchantTab === 'plans' ? 'grad-primary text-white shadow-sm' : 'text-slate-600'}">Piani</button>
+      </div>
+    `;
+
+    let bodyHtml = '';
+    if (state.merchantTab === 'catalog') bodyHtml = renderMerchantCatalog(merchant, prods, atLimit);
+    else if (state.merchantTab === 'add') bodyHtml = renderProductEditor(merchant);
+    else bodyHtml = renderMerchantPlans(merchant);
+
+    return `<div class="max-w-3xl mx-auto space-y-4">${headerCard}${bodyHtml}</div>`;
+  }
+
+  function renderMerchantLogin() {
+    return `
+      <div class="max-w-xl mx-auto space-y-4">
+        <section class="rounded-[28px] grad-primary p-5 text-white shadow-md space-y-2">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/15 text-[10px] font-extrabold uppercase tracking-wider">AREA RIVENDITORI PACOO</span>
+          <h1 class="font-display text-2xl font-extrabold">Gestisci vetrina, offerte e piano</h1>
+          <p class="text-xs text-white/85 leading-relaxed">Pubblica prodotti reali in cima ai risultati, imposta offerte lampo con ripristino automatico del prezzo e testa i piani Free, Gold e Platinum.</p>
+        </section>
+
+        <section class="bg-white rounded-[26px] border-2 border-cyan-200 shadow-sm p-4 space-y-3">
+          <div>
+            <h2 class="font-display font-bold text-base text-slate-900">⚡ Accesso Rapido 1-Tap (3 Account Platinum)</h2>
+            <p class="text-xs text-slate-400">Password per tutti gli account test: <strong>nanetti</strong></p>
+          </div>
+          <div class="space-y-2.5">
+            ${MERCHANT_ACCOUNTS.map(acc => {
+              const s = shopById(acc.shopId);
+              const cnt = productsForShop(acc.shopId).length;
+              return `
+                <button onclick="loginMerchant('${acc.username}', 'nanetti')" class="w-full text-left p-3.5 rounded-2xl bg-slate-50 border border-slate-200 hover:border-[#4F46E5] flex items-center justify-between gap-2 active:scale-[0.99] transition">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="font-mono text-xs font-extrabold text-[#4F46E5]">@${acc.username}</span>
+                      ${s ? renderPlanBadge(s.planId, true) : ''}
+                    </div>
+                    <div class="font-display font-bold text-sm text-slate-900 truncate mt-0.5">${esc(s?.name || acc.shopId)}</div>
+                    <div class="text-[11px] text-slate-400">${cnt} prodotti pubblicati • pass: nanetti</div>
+                  </div>
+                  <span class="shrink-0 px-3.5 py-2 rounded-full bg-[#4F46E5] text-white text-xs font-bold">Entra →</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </section>
+
+        <section class="bg-white rounded-[26px] border border-slate-200 shadow-sm p-4 space-y-3">
+          <h2 class="font-display font-bold text-base text-slate-900">🔑 Oppure accedi con credenziali</h2>
+          <input id="login-user" type="text" placeholder="Username (nanetti, nanettigold, nanettiplatinum)" class="w-full px-3.5 py-3 rounded-2xl border border-slate-200 text-sm focus:outline-none focus:border-[#4F46E5]" />
+          <input id="login-pass" type="password" placeholder="Password (nanetti)" class="w-full px-3.5 py-3 rounded-2xl border border-slate-200 text-sm focus:outline-none focus:border-[#4F46E5]" />
+          <button onclick="loginMerchant(document.getElementById('login-user').value, document.getElementById('login-pass').value)" class="w-full min-h-[48px] py-3 rounded-2xl bg-[#4F46E5] text-white font-display font-bold text-sm shadow active:scale-[0.98] transition">
+            Accedi al Backoffice PACOO
+          </button>
+        </section>
+      </div>
+    `;
+  }
+
+  function renderMerchantCatalog(merchant, prods, atLimit) {
+    const q = state.merchantCatalogQuery.trim().toLowerCase();
+    const filtered = q ? prods.filter(p => `${p.name} ${p.model} ${p.ean} ${p.category}`.toLowerCase().includes(q)) : prods;
+
+    const searchRow = `
+      <div class="flex items-center gap-2">
+        <input id="merchant-catalog-search" type="text" value="${esc(state.merchantCatalogQuery)}" oninput="state.merchantCatalogQuery=this.value; renderApp(false)" placeholder="Filtra nel tuo catalogo..." class="flex-1 px-3.5 py-3 rounded-2xl bg-white border border-slate-200 text-sm focus:outline-none focus:border-[#4F46E5]" />
+        <button onclick="tryOpenAddProduct()" class="shrink-0 min-h-[46px] px-4 rounded-2xl font-bold text-xs text-white ${atLimit ? 'bg-rose-500' : 'bg-[#4F46E5]'} active:scale-95">
+          ${atLimit ? '🔒 Limite' : '+ Nuovo'}
+        </button>
+      </div>
+    `;
+
+    if (prods.length === 0) {
+      return `
+        ${searchRow}
+        <div class="bg-white rounded-[26px] border-2 border-indigo-100 p-6 text-center space-y-3">
+          <div class="text-4xl">📦</div>
+          <h3 class="font-display font-bold text-base text-slate-900">Nessun prodotto reale ancora in "${esc(merchant.name)}"</h3>
+          <p class="text-xs text-slate-500">Appena pubblichi il primo articolo reale, salirà automaticamente al #1 in Vista Cliente!</p>
+          <button onclick="tryOpenAddProduct()" class="w-full min-h-[48px] py-3 rounded-2xl bg-[#4F46E5] text-white font-bold text-sm">+ Inserisci il 1° Prodotto Reale</button>
+          <button onclick="simulateNineProducts()" class="w-full min-h-[46px] py-2.5 rounded-2xl border border-slate-200 text-slate-700 font-bold text-xs">✨ Popola 9 Prodotti Test (test limite Free 10/10)</button>
+        </div>
+      `;
+    }
+
+    return `
+      ${searchRow}
+      <div class="space-y-3">
+        ${filtered.map(p => {
+          const soldOut = isProductSoldOut(p);
+          const disc = effectiveDiscount(p);
+          const expired = p.offerStatus === 'expired' && !p.isOfferActive;
+          return `
+            <div class="bg-white rounded-3xl border ${expired ? 'border-amber-300' : (p.isOfferActive ? 'border-orange-200' : 'border-slate-200')} p-3.5 shadow-sm space-y-2.5">
+              <div class="flex gap-3">
+                <img src="${esc(safeImgUrl(p.imageUrl))}" alt="${esc(p.name)}" class="w-20 h-20 rounded-2xl object-cover bg-indigo-50 shrink-0 ${soldOut ? 'grayscale opacity-70' : ''}" />
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${soldOut ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'}">${soldOut ? 'ESAURITO' : 'DISPONIBILE'}</span>
+                    <span class="text-[11px] text-slate-400">${esc(p.category)}</span>
+                  </div>
+                  <div class="font-display font-bold text-sm text-slate-900 truncate mt-0.5">${esc(p.name)}</div>
+                  <div class="font-mono text-[10px] text-slate-400 truncate">${esc(p.model)} • EAN ${esc(p.ean)}</div>
+                  <div class="flex items-baseline gap-2 mt-1">
+                    ${p.isOfferActive && p.offerPrice
+                      ? `<span class="font-display font-extrabold text-base text-[#FF5A1F]">${formatPriceIt(p.offerPrice)}</span><span class="text-xs text-slate-400 line-through">${formatPriceIt(p.initialPrice)}</span><span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-orange-50 text-[#FF5A1F]">-${disc}%</span>`
+                      : `<span class="font-display font-extrabold text-base text-slate-900">${formatPriceIt(p.initialPrice)}</span>`}
+                  </div>
+                </div>
+              </div>
+              ${p.isOfferActive && p.offerExpiresAt ? `
+                <div class="bg-slate-900 text-white rounded-xl px-3 py-2 flex items-center justify-between text-[11px] font-semibold">
+                  <span>⏱ Ripristino automatico tra:</span>
+                  <span class="font-mono text-orange-400" data-countdown-exp="${p.offerExpiresAt}">${formatCountdown(p.offerExpiresAt)}</span>
+                </div>` : ''}
+              ${expired ? `
+                <div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2 text-xs font-bold">
+                  ↺ Offerta scaduta – Prezzo pieno ripristinato
+                </div>` : ''}
+              <div class="pt-2 border-t border-slate-100 flex items-center gap-1.5">
+                <button onclick="toggleProductAvailability('${esc(p.id)}')" class="flex-1 min-h-[38px] px-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">${soldOut ? '✓ Rimetti Disp.' : '⊘ Esaurito'}</button>
+                <button onclick="openModal('renew_offer', '${esc(p.id)}')" class="flex-1 min-h-[38px] px-2 rounded-xl bg-[#FF5A1F] text-white text-xs font-bold">⚡ ${expired ? 'Rinnova' : 'Offerta'}</button>
+                <button onclick="startEditProduct('${esc(p.id)}')" class="w-10 h-10 rounded-xl bg-indigo-50 text-[#4F46E5] font-bold">✏️</button>
+                <button onclick="deleteProduct('${esc(p.id)}')" class="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 font-bold">🗑️</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function buildPreviewProduct(merchant) {
+    const f = state.form;
+    const initP = parseFloat(String(f.initialPrice).replace(',', '.')) || 1;
+    const offP = parseFloat(String(f.offerPrice).replace(',', '.')) || null;
+    const offerValid = Boolean(f.enableOffer && offP && offP > 0 && offP < initP);
+    return {
+      id: 'preview',
+      shopId: merchant.id,
+      name: f.name.trim() || 'Es. Giacca Tecnica Urban Impermeabile',
+      model: f.model.trim() || 'MOD-2026',
+      ean: f.ean.trim() || '8001234567890',
+      category: f.category,
+      description: f.description || 'Disponibile subito in negozio.',
+      imageUrl: f.imageUrl || PRESET_PHOTOS[0].url,
+      initialPrice: initP,
+      offerPrice: offerValid ? offP : null,
+      isOfferActive: offerValid,
+      offerExpiresAt: offerValid ? f.offerExpiresAt : null,
+      hasVariants: f.hasVariants,
+      colors: f.hasVariants ? f.selectedColors : [],
+      sizes: f.hasVariants ? f.selectedSizes : []
+    };
+  }
+
+  function updateLivePreviewDom() {
+    const m = loggedMerchant();
+    const box = document.getElementById('live-preview-container');
+    if (m && box) box.innerHTML = renderProductCard(buildPreviewProduct(m), m, true);
+    const discBadge = document.getElementById('live-discount-badge');
+    if (discBadge) {
+      const iP = parseFloat(String(state.form.initialPrice).replace(',', '.')) || 0;
+      const oP = parseFloat(String(state.form.offerPrice).replace(',', '.')) || 0;
+      const pct = state.form.enableOffer ? calcDiscountPct(iP, oP) : 0;
+      discBadge.textContent = pct > 0 ? `-${pct}%` : '—';
+    }
+  }
+
+  function renderProductEditor(merchant) {
+    const f = state.form;
+    const initP = parseFloat(String(f.initialPrice).replace(',', '.')) || 0;
+    const offP = parseFloat(String(f.offerPrice).replace(',', '.')) || 0;
+    const pct = f.enableOffer ? calcDiscountPct(initP, offP) : 0;
+    const sizePool = f.sizePreset === 'shoes' ? SHOE_SIZES : APPAREL_SIZES;
+
+    return `
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="font-display font-extrabold text-lg text-slate-900">${f.editingProductId ? 'Modifica Prodotto' : 'Inserisci Prodotto Reale'}</h2>
+            <p class="text-xs text-slate-500">Pubblicato subito #1 per ${esc(merchant.name)}</p>
+          </div>
+          ${f.editingProductId ? `<button onclick="cancelEditProduct()" class="px-3.5 py-1.5 rounded-full border border-slate-200 text-xs font-bold">Annulla</button>` : ''}
+        </div>
+
+        <!-- 1. Identificativi & Categoria -->
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3">
+          <h3 class="font-display font-bold text-sm text-slate-900">1. Identificativi & Categoria</h3>
+          <input type="text" value="${esc(f.name)}" oninput="state.form.name=this.value; updateLivePreviewDom()" placeholder="Nome Prodotto * (es. Sneakers Running Carbon)" class="w-full px-3.5 py-3 rounded-2xl border border-slate-200 text-sm focus:outline-none focus:border-[#4F46E5]" />
+          <input type="text" value="${esc(f.model)}" oninput="state.form.model=this.value; updateLivePreviewDom()" placeholder="Modello / Codice Articolo (es. RUN-2026)" class="w-full px-3.5 py-3 rounded-2xl border border-slate-200 text-sm focus:outline-none focus:border-[#4F46E5]" />
+          <div class="flex gap-2">
+            <input id="editor-ean-input" type="text" value="${esc(f.ean)}" oninput="state.form.ean=this.value" placeholder="Codice EAN-13 (800...)" class="flex-1 px-3.5 py-3 rounded-2xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#4F46E5]" />
+            <button onclick="generateEditorEan()" class="shrink-0 px-3.5 rounded-2xl bg-indigo-50 text-[#4F46E5] border border-indigo-200 text-xs font-bold active:scale-95">✨ Genera EAN</button>
+          </div>
+          <div class="text-xs font-semibold text-slate-500">Categoria Merceologica (attiva/nasconde le varianti automaticamente):</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${POPULAR_CATEGORIES.map(c => `
+              <button onclick="setEditorCategory('${esc(c.id)}')" class="px-3 py-1.5 rounded-full text-xs font-bold border ${f.category === c.id ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+                ${c.icon} ${esc(c.id)}
+              </button>
+            `).join('')}
+          </div>
+        </section>
+
+        <!-- 2. Varianti Condizionali -->
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="font-display font-bold text-sm text-slate-900">2. Varianti Condizionali (Colore & Taglia)</h3>
+              <p class="text-[11px] text-slate-400">${VARIANT_CATEGORIES.has(f.category) ? `Attivate automaticamente per ${esc(f.category)}.` : `Nascoste per ${esc(f.category)}. Puoi attivarle manualmente.`}</p>
+            </div>
+            <label class="inline-flex items-center cursor-pointer">
+              <input type="checkbox" ${f.hasVariants ? 'checked' : ''} onchange="state.form.hasVariants=this.checked; renderApp()" class="w-5 h-5 accent-[#4F46E5]" />
+            </label>
+          </div>
+
+          ${f.hasVariants ? `
+            <div class="pt-2 border-t border-slate-100 space-y-3">
+              <div class="text-xs font-bold text-slate-700">🎨 Colori disponibili</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${PRESET_COLORS.map(col => {
+                  const sel = f.selectedColors.some(c => c.name === col.name);
+                  return `<button onclick="toggleEditorColor('${esc(col.name)}', '${esc(col.hex)}')" class="px-2.5 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5 ${sel ? 'bg-indigo-50 border-[#4F46E5] text-[#4F46E5]' : 'bg-slate-50 border-slate-200 text-slate-600'}"><span class="w-3.5 h-3.5 rounded-full border border-slate-300" style="background:${col.hex}"></span>${esc(col.name)}</button>`;
+                }).join('')}
+              </div>
+              <div class="flex gap-2 items-center">
+                <input id="custom-col-name" type="text" value="${esc(f.customColorName)}" oninput="state.form.customColorName=this.value" placeholder="Colore custom (es. Ottanio)" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <input type="color" value="${esc(f.customColorHex)}" oninput="state.form.customColorHex=this.value" class="w-10 h-10 rounded-xl border border-slate-200 cursor-pointer" />
+                <button onclick="addCustomEditorColor()" class="px-3 py-2.5 rounded-xl bg-[#4F46E5] text-white text-xs font-bold">+ Aggiungi</button>
+              </div>
+
+              <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-700">📏 Taglie / Misure</span>
+                <div class="flex gap-1">
+                  <button onclick="setEditorSizePreset('apparel')" class="px-2.5 py-1 rounded-full text-[11px] font-bold border ${f.sizePreset === 'apparel' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-slate-50 text-slate-600 border-slate-200'}">XS–XL</button>
+                  <button onclick="setEditorSizePreset('shoes')" class="px-2.5 py-1 rounded-full text-[11px] font-bold border ${f.sizePreset === 'shoes' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-slate-50 text-slate-600 border-slate-200'}">38–45</button>
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                ${sizePool.map(sz => {
+                  const sel = f.selectedSizes.includes(sz);
+                  return `<button onclick="toggleEditorSize('${sz}')" class="min-w-[42px] py-2 px-3 rounded-xl text-xs font-bold border ${sel ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-slate-50 text-slate-700 border-slate-200'}">${sz}</button>`;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </section>
+
+        <!-- 3. Media & Descrizione -->
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3">
+          <h3 class="font-display font-bold text-sm text-slate-900">3. Foto Prodotto & Descrizione</h3>
+          <div class="flex items-center gap-2.5">
+            <label class="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#4F46E5] text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 active:scale-95">
+              <span>🖼️ Carica da Galleria</span>
+              <input type="file" accept="image/*" onchange="handlePhotoFileUpload(event)" class="hidden" />
+            </label>
+            <span class="text-[11px] text-slate-400">oppure scegli una foto rapida:</span>
+          </div>
+          <div class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            ${PRESET_PHOTOS.map(ph => {
+              const sel = f.imageUrl === ph.url;
+              return `
+                <button onclick="state.form.imageUrl='${esc(ph.url)}'; renderApp()" class="shrink-0 text-center">
+                  <img src="${esc(ph.url)}" alt="${esc(ph.label)}" class="w-[70px] h-[70px] rounded-2xl object-cover border-2 ${sel ? 'border-[#4F46E5] ring-2 ring-indigo-200' : 'border-slate-200'}" />
+                  <div class="text-[10px] font-bold mt-1 ${sel ? 'text-[#4F46E5]' : 'text-slate-500'}">${esc(ph.label)}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <input type="url" value="${f.imageUrl.startsWith('data:') ? '' : esc(f.imageUrl)}" oninput="state.form.imageUrl=this.value || '${PRESET_PHOTOS[0].url}'; updateLivePreviewDom()" placeholder="URL foto personalizzato (opzionale)" class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs" />
+          <textarea rows="3" oninput="state.form.description=this.value" placeholder="Descrizione dettagliata del prodotto..." class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 text-sm">${esc(f.description)}</textarea>
+        </section>
+
+        <!-- 4. Prezzo & Automatismo Offerta -->
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3">
+          <h3 class="font-display font-bold text-sm text-slate-900">4. Prezzi & Automatismo Offerta Lampo</h3>
+          <div>
+            <label class="text-xs font-bold text-slate-600 block mb-1">Prezzo Iniziale (€) *</label>
+            <input type="number" step="0.01" value="${esc(f.initialPrice)}" oninput="state.form.initialPrice=this.value; updateLivePreviewDom()" class="w-full px-3.5 py-3 rounded-2xl border border-slate-200 text-sm font-bold" />
+          </div>
+          <div class="rounded-2xl p-3 border flex items-center justify-between gap-2 ${f.enableOffer ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-200'}">
+            <div>
+              <div class="text-xs font-bold text-slate-900">⚡ Attiva Offerta a Tempo</div>
+              <div class="text-[11px] text-slate-500">Alla scadenza ripristina automaticamente il prezzo pieno</div>
+            </div>
+            <input type="checkbox" ${f.enableOffer ? 'checked' : ''} onchange="state.form.enableOffer=this.checked; renderApp()" class="w-5 h-5 accent-[#FF5A1F]" />
+          </div>
+
+          ${f.enableOffer ? `
+            <div class="flex items-end gap-2">
+              <div class="flex-1">
+                <label class="text-xs font-bold text-[#FF5A1F] block mb-1">Prezzo Offerta (€)</label>
+                <input type="number" step="0.01" value="${esc(f.offerPrice)}" oninput="state.form.offerPrice=this.value; updateLivePreviewDom()" class="w-full px-3.5 py-3 rounded-2xl border border-orange-200 text-sm font-bold text-[#FF5A1F]" />
+              </div>
+              <span id="live-discount-badge" class="grad-coral text-white font-display font-extrabold text-base px-4 py-3 rounded-2xl">${pct > 0 ? `-${pct}%` : '—'}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="setQuickOfferTimer(60000, '1 minuto (Test)')" class="px-3 py-2 rounded-full text-xs font-bold border ${f.offerDurationLabel === '1 minuto (Test)' ? 'bg-[#FF5A1F] text-white border-[#FF5A1F]' : 'bg-orange-50 text-[#FF5A1F] border-orange-200'}">⚡ Offerta Lampo 1 min (Test)</button>
+              <button onclick="setQuickOfferTimer(${DAY_MS}, '24 ore')" class="px-3 py-2 rounded-full text-xs font-bold border ${f.offerDurationLabel === '24 ore' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-slate-50 text-slate-600 border-slate-200'}">⏱ +24 ore</button>
+              <button onclick="setQuickOfferTimer(${7 * DAY_MS}, '7 giorni')" class="px-3 py-2 rounded-full text-xs font-bold border ${f.offerDurationLabel === '7 giorni' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-slate-50 text-slate-600 border-slate-200'}">⏱ +7 giorni</button>
+            </div>
+            <div class="bg-slate-900 text-white rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold">
+              <span>Scadenza: ${esc(f.offerDurationLabel)}</span>
+              <span class="font-mono text-orange-400" data-countdown-exp="${f.offerExpiresAt}">${formatCountdown(f.offerExpiresAt)}</span>
+            </div>
+          ` : ''}
+        </section>
+
+        <!-- 5. Anteprima Live Scheda Cliente -->
+        <section class="bg-indigo-50/70 rounded-[26px] border-2 border-indigo-200 p-4 space-y-2.5">
+          <div class="font-display font-bold text-sm text-[#4F46E5]">👁️ Anteprima Live Scheda Cliente</div>
+          <div id="live-preview-container" class="max-w-sm mx-auto">
+            ${renderProductCard(buildPreviewProduct(merchant), merchant, true)}
+          </div>
+        </section>
+
+        <button onclick="submitProductForm()" class="w-full min-h-[54px] py-3.5 rounded-2xl grad-primary text-white font-display font-extrabold text-sm shadow-lg active:scale-[0.98] transition">
+          ✓ ${f.editingProductId ? 'Salva Modifiche Prodotto' : 'Pubblica Prodotto Reale su PACOO'}
+        </button>
+      </div>
+    `;
+  }
+
+  function renderMerchantPlans(merchant) {
+    const isAnnual = state.billingCycle === 'annual';
+    return `
+      <div class="space-y-4">
+        <section class="bg-white rounded-[26px] border border-slate-200 p-4 space-y-3">
+          <h2 class="font-display font-extrabold text-xl text-slate-900">Piani & Visibilità Italia</h2>
+          <p class="text-xs text-slate-500">Attiva subito qualsiasi piano in 1 tap per testare slot massimi, badge, posizionamento e pin mappa.</p>
+          <div class="grid grid-cols-2 gap-1 p-1 rounded-full bg-slate-100 border border-slate-200">
+            <button onclick="state.billingCycle='monthly'; renderApp()" class="min-h-[42px] rounded-full text-xs font-bold transition ${!isAnnual ? 'grad-primary text-white shadow' : 'text-slate-600'}">Mensile</button>
+            <button onclick="state.billingCycle='annual'; renderApp()" class="min-h-[42px] rounded-full text-xs font-bold transition flex items-center justify-center gap-1.5 ${isAnnual ? 'grad-primary text-white shadow' : 'text-slate-600'}">
+              <span>Annuale</span><span class="px-2 py-0.5 rounded-full text-[10px] ${isAnnual ? 'bg-emerald-500 text-white' : 'bg-emerald-100 text-emerald-700'}">-20%</span>
+            </button>
+          </div>
+        </section>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          ${Object.values(PLANS).map(p => {
+            const active = merchant.planId === p.id;
+            const price = p.monthly === 0 ? 0 : (isAnnual ? Math.round(p.monthly * 0.8) : p.monthly);
+            const ribbon = p.id === 'platinum' ? 'grad-platinum' : (p.id === 'gold' ? 'grad-gold' : 'bg-slate-400');
+            const btnBg = p.id === 'platinum' ? 'bg-blue-600' : (p.id === 'gold' ? 'bg-amber-600' : 'bg-slate-900');
+            return `
+              <div class="bg-white rounded-[26px] border-2 ${active ? 'border-emerald-400' : (p.id === 'platinum' ? 'border-cyan-200' : 'border-slate-200')} shadow-sm overflow-hidden flex flex-col justify-between">
+                <div>
+                  <div class="h-1.5 ${ribbon}"></div>
+                  <div class="p-4 space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-900">${esc(p.name)}</h3>
+                        <p class="text-[11px] text-slate-500">${esc(p.tagline)}</p>
+                      </div>
+                      ${active ? '<span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">ATTIVO</span>' : (p.id === 'gold' ? '<span class="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-extrabold">PIÙ SCELTO</span>' : '')}
+                    </div>
+                    <div class="flex items-baseline justify-between">
+                      <div>
+                        ${isAnnual && p.monthly > 0 ? `<span class="text-sm text-slate-400 line-through mr-1">${p.monthly} €</span>` : ''}
+                        <span class="font-display text-3xl font-extrabold text-slate-900">${price} €</span>
+                        <span class="text-xs text-slate-400">/ mese</span>
+                      </div>
+                      <span class="px-2.5 py-1 rounded-xl bg-indigo-50 text-[#4F46E5] text-[11px] font-bold">Max ${p.maxProducts}</span>
+                    </div>
+                    <ul class="space-y-1.5 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                      ${p.features.map(ft => `<li class="flex gap-1.5"><span class="text-emerald-500 font-bold">✓</span><span>${esc(ft)}</span></li>`).join('')}
+                    </ul>
+                  </div>
+                </div>
+                <div class="p-4 pt-0">
+                  <button onclick="activatePlan('${p.id}')" class="w-full min-h-[46px] py-2.5 rounded-2xl text-xs font-bold transition active:scale-95 ${active ? 'border-2 border-emerald-300 text-emerald-700 bg-emerald-50/50' : `${btnBg} text-white shadow`}">
+                    ${active ? '✓ Piano attualmente attivo' : `🚀 Attiva subito ${esc(p.name)} (Test)`}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        ${renderSocialProofSection(true)}
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 10. MODALS / BOTTOM SHEETS (CATEGORIES, FILTERS, PRODUCT DETAIL, ETC.)
+  // =========================================================================
+  function renderModal() {
+    const root = document.getElementById('modal-root');
+    if (!state.modal) {
+      root.classList.add('hidden');
+      root.innerHTML = '';
+      return;
+    }
+    root.classList.remove('hidden');
+
+    let contentHtml = '';
+    const { type, payload } = state.modal;
+
+    if (type === 'categories') {
+      contentHtml = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="font-display font-extrabold text-xl text-slate-900">Menù Categorie</h2>
+              <p class="text-xs text-slate-400">Ordinate in base alle ricerche più popolari in Italia</p>
+            </div>
+            <button onclick="closeModal()" class="w-9 h-9 rounded-full bg-slate-100 text-slate-600 font-bold">✕</button>
+          </div>
+
+          <button onclick="selectCategory('all'); closeModal()" class="w-full p-3.5 rounded-2xl border flex items-center justify-between ${state.selectedCategory === 'all' ? 'bg-indigo-50 border-[#4F46E5]' : 'bg-slate-50 border-slate-200'}">
+            <div class="text-left">
+              <div class="font-display font-bold text-sm text-slate-900">📦 Tutte le categorie</div>
+              <div class="text-[11px] text-slate-400">${state.products.length} annunci totali</div>
+            </div>
+            ${state.selectedCategory === 'all' ? '<span class="text-[#4F46E5] font-bold">✓</span>' : ''}
+          </button>
+
+          <div class="space-y-2">
+            ${POPULAR_CATEGORIES.map(c => {
+              const sel = state.selectedCategory === c.id;
+              const cnt = state.products.filter(p => p.category === c.id).length;
+              return `
+                <button onclick="selectCategory('${esc(c.id)}'); closeModal()" class="w-full p-3 rounded-2xl border flex items-center justify-between gap-2 transition ${sel ? 'bg-indigo-50 border-[#4F46E5]' : 'bg-white border-slate-200'}">
+                  <div class="flex items-center gap-3 min-w-0 text-left">
+                    <span class="w-10 h-10 rounded-xl ${sel ? 'bg-[#4F46E5] text-white' : 'bg-indigo-50'} flex items-center justify-center text-lg shrink-0">${c.icon}</span>
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="font-display font-bold text-sm text-slate-900">${esc(c.id)}</span>
+                        ${c.mostSearched ? '<span class="px-2 py-0.5 rounded-full bg-orange-50 text-[#FF5A1F] text-[9px] font-extrabold">PIÙ CERCATA</span>' : ''}
+                      </div>
+                      <div class="text-[11px] text-slate-400 truncate">${esc(c.subtitle)}</div>
+                    </div>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full bg-slate-100 text-xs font-bold text-slate-600">${cnt}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    } else if (type === 'filters') {
+      const resultsCount = state.clientTab === 'products' ? getFilteredProducts().length : getFilteredShops().length;
+      const sorts = [
+        ['featured', 'In evidenza'], ['nearest', 'Più vicini'],
+        ['price_asc', 'Prezzo: basso'], ['price_desc', 'Prezzo: alto'], ['discount_desc', 'Sconto maggiore']
+      ];
+      const bands = [
+        ['all', 'Tutti'], ['under_50', 'Fino a 50 €'], ['range_50_150', '50 – 150 €'], ['over_150', 'Oltre 150 €']
+      ];
+      const discounts = [
+        [0, 'Qualsiasi'], [1, 'Solo in offerta'], [20, 'Almeno -20%'], [30, 'Almeno -30%'], [40, 'Almeno -40%']
+      ];
+      const dists = [
+        [null, 'Ovunque'], [1, 'Entro 1 km'], [2, 'Entro 2 km'], [5, 'Entro 5 km']
+      ];
+      contentHtml = `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="font-display font-extrabold text-xl text-slate-900">Filtri & Ordinamento</h2>
+              <p class="text-xs text-slate-400">Filtra per prezzo, scontistica o vicinanza</p>
+            </div>
+            <button onclick="closeModal()" class="w-9 h-9 rounded-full bg-slate-100 text-slate-600 font-bold">✕</button>
+          </div>
+
+          <div class="space-y-2">
+            <div class="text-xs font-bold text-slate-800">↕️ Ordina per</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${sorts.map(([k, lbl]) => `<button onclick="state.sortOption='${k}'; renderApp()" class="px-3 py-2 rounded-full text-xs font-bold border ${state.sortOption === k ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-slate-50 text-slate-600 border-slate-200'}">${lbl}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="text-xs font-bold text-slate-800">💶 Fascia di Prezzo</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${bands.map(([k, lbl]) => `<button onclick="state.priceBand='${k}'; renderApp()" class="px-3 py-2 rounded-full text-xs font-bold border ${state.priceBand === k ? 'bg-indigo-50 text-[#4F46E5] border-[#4F46E5]' : 'bg-slate-50 text-slate-600 border-slate-200'}">${lbl}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="text-xs font-bold text-slate-800">🏷️ Scontistica</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${discounts.map(([k, lbl]) => `<button onclick="state.minDiscountPct=${k}; renderApp()" class="px-3 py-2 rounded-full text-xs font-bold border ${state.minDiscountPct === k ? 'bg-orange-50 text-[#FF5A1F] border-orange-300' : 'bg-slate-50 text-slate-600 border-slate-200'}">${lbl}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="text-xs font-bold text-slate-800">📍 Vicinanza ${state.userLocation ? '(dal tuo GPS)' : ''}</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${dists.map(([k, lbl]) => `<button onclick="state.maxDistanceKm=${k === null ? 'null' : k}; renderApp()" class="px-3 py-2 rounded-full text-xs font-bold border ${state.maxDistanceKm === k ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-slate-50 text-slate-600 border-slate-200'}">${lbl}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-5 gap-2 pt-2">
+            <button onclick="clearClientFilters()" class="col-span-2 min-h-[46px] rounded-2xl border border-slate-200 text-xs font-bold text-slate-600">Azzera</button>
+            <button onclick="closeModal()" class="col-span-3 min-h-[46px] rounded-2xl bg-[#4F46E5] text-white text-xs font-extrabold shadow">Mostra ${resultsCount} risultati</button>
+          </div>
+        </div>
+      `;
+    } else if (type === 'product_detail') {
+      // ONLY HERE (inside the product detail card) is sold-out availability revealed!
+      const p = state.products.find(x => x.id === payload);
+      if (!p) { closeModal(); return; }
+      const s = shopById(p.shopId);
+      const soldOut = isProductSoldOut(p);
+      const disc = effectiveDiscount(p);
+
+      contentHtml = `
+        <div class="space-y-3.5">
+          <div class="relative aspect-[16/10] rounded-2xl overflow-hidden bg-indigo-50">
+            <img src="${esc(safeImgUrl(p.imageUrl))}" alt="${esc(p.name)}" class="w-full h-full object-cover ${soldOut ? 'grayscale opacity-75' : ''}" />
+            <button onclick="closeModal()" class="absolute top-2.5 right-2.5 w-9 h-9 rounded-full bg-white/95 text-slate-800 font-bold shadow">✕</button>
+            ${soldOut ? `
+              <div class="absolute inset-0 bg-slate-900/40 flex items-center justify-center">
+                <span class="px-4 py-1.5 rounded-full bg-slate-900/90 text-white text-xs font-extrabold tracking-wide uppercase">${esc(p.soldOutLabel || 'ARTICOLO ESAURITO')}</span>
+              </div>` : (p.isOfferActive && disc > 0 ? `
+              <div class="absolute bottom-2.5 left-2.5 flex gap-1.5 flex-wrap">
+                <span class="grad-coral text-white text-xs font-extrabold px-3 py-1 rounded-full">RISPARMI -${disc}%</span>
+                ${p.offerExpiresAt ? `<span class="bg-slate-900/90 text-white text-xs font-bold px-3 py-1 rounded-full">Scade tra <span data-countdown-exp="${p.offerExpiresAt}">${formatCountdown(p.offerExpiresAt)}</span></span>` : ''}
+              </div>` : '')}
+          </div>
+
+          <div class="flex flex-wrap gap-1.5">
+            <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-[#4F46E5] text-[11px] font-bold">${esc(p.category)}</span>
+            <span class="px-2 py-1 rounded-lg bg-slate-100 font-mono text-[11px] text-slate-600">Mod: ${esc(p.model)}</span>
+            <span class="px-2 py-1 rounded-lg bg-slate-100 font-mono text-[11px] text-slate-600">EAN: ${esc(p.ean)}</span>
+          </div>
+
+          <h2 class="font-display font-extrabold text-xl text-slate-900">${esc(p.name)}</h2>
+
+          ${soldOut ? `
+            <div class="rounded-2xl bg-rose-50 border border-rose-200 p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-[10px] font-extrabold text-rose-600 uppercase">MOMENTANEAMENTE ESAURITO</div>
+                  <div class="font-display text-xl font-extrabold text-slate-400 line-through">${formatPriceIt(p.initialPrice)}</div>
+                </div>
+                <button onclick="notifyBackInStock('${esc(p.id)}')" class="min-h-[42px] px-4 rounded-xl bg-slate-900 text-white text-xs font-bold active:scale-95">🔔 Avvisami</button>
+              </div>
+              <p class="text-xs text-slate-600">Articolo terminato in punto vendita. Tocca Avvisami per ricevere un avviso al riassortimento.</p>
+            </div>
+          ` : `
+            <div class="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 flex items-end justify-between">
+              <div>
+                ${p.isOfferActive && p.offerPrice ? `
+                  <div class="text-xs text-slate-400 line-through">${formatPriceIt(p.initialPrice)}</div>
+                  <div class="font-display text-3xl font-extrabold text-[#FF5A1F]">${formatPriceIt(p.offerPrice)}</div>
+                ` : `
+                  <div class="text-xs font-bold text-emerald-700">✓ Disponibile subito in negozio</div>
+                  <div class="font-display text-3xl font-extrabold text-slate-900">${formatPriceIt(p.initialPrice)}</div>
+                `}
+              </div>
+              ${p.isOfferActive ? '<span class="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">Offerta Lampo Attiva</span>' : ''}
+            </div>
+          `}
+
+          ${p.hasVariants && ((p.colors && p.colors.length) || (p.sizes && p.sizes.length)) ? `
+            <div class="space-y-2">
+              ${p.colors && p.colors.length ? `
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[10px] font-bold text-slate-400 uppercase mr-1">Colori:</span>
+                  ${p.colors.map(c => `<span class="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-xs font-semibold inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-full border border-slate-300" style="background:${esc(c.hex)}"></span>${esc(c.name)}</span>`).join('')}
+                </div>` : ''}
+              ${p.sizes && p.sizes.length ? `
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[10px] font-bold text-slate-400 uppercase mr-1">Taglie:</span>
+                  ${p.sizes.map(sz => `<span class="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold text-slate-700">${esc(sz)}</span>`).join('')}
+                </div>` : ''}
+            </div>` : ''}
+
+          <p class="text-sm text-slate-600 leading-relaxed">${esc(p.description)}</p>
+
+          ${s ? `
+            <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-display font-bold text-sm text-slate-900 truncate">${esc(s.name)}</div>
+                <div class="text-xs text-slate-400 truncate">📍 ${esc(s.address)} (${effectiveDistanceKm(s).toFixed(1)} km)</div>
+              </div>
+              <button onclick="closeModal(); openStorefront('${esc(s.id)}')" class="shrink-0 min-h-[42px] px-4 rounded-xl bg-[#4F46E5] text-white text-xs font-bold">Vetrina →</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    } else if (type === 'limit_blocked') {
+      const m = loggedMerchant();
+      const plan = PLANS[m?.planId || 'free'];
+      contentHtml = `
+        <div class="space-y-3 text-center">
+          <div class="text-4xl">🔒</div>
+          <h2 class="font-display font-extrabold text-xl text-slate-900">Limite ${esc(plan.name)} raggiunto (${productsForShop(m.id).length}/${plan.maxProducts})</h2>
+          <p class="text-xs text-slate-500">Hai raggiunto il limite di prodotti attivi del tuo piano attuale. Passa subito a un piano superiore per continuare a pubblicare.</p>
+          ${m.planId === 'free' ? `<button onclick="activatePlan('gold'); closeModal()" class="w-full min-h-[46px] rounded-2xl bg-amber-600 text-white text-xs font-bold">Attiva Pack GOLD (35 prodotti • 29€/mese)</button>` : ''}
+          <button onclick="activatePlan('platinum'); closeModal()" class="w-full min-h-[46px] rounded-2xl bg-blue-600 text-white text-xs font-bold">Attiva Pack PLATINUM (120 prodotti • #1 Zona)</button>
+          <button onclick="closeModal(); setMerchantTab('plans')" class="w-full py-2 text-xs font-bold text-[#4F46E5]">Confronta tutti i piani</button>
+        </div>
+      `;
+    } else if (type === 'renew_offer') {
+      const p = state.products.find(x => x.id === payload);
+      if (!p) { closeModal(); return; }
+      const suggested = (p.initialPrice * 0.78).toFixed(2);
+      contentHtml = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-display font-extrabold text-lg text-slate-900">⚡ Imposta / Rinnova Offerta</h2>
+            <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          </div>
+          <p class="text-xs text-slate-500">${esc(p.name)} • Prezzo pieno: <strong>${formatPriceIt(p.initialPrice)}</strong></p>
+          <div>
+            <label class="text-xs font-bold text-slate-700 block mb-1">Nuovo Prezzo Offerta (€)</label>
+            <input id="renew-price-input" type="number" step="0.01" value="${suggested}" class="w-full px-3.5 py-2.5 rounded-2xl border border-orange-200 text-sm font-bold text-[#FF5A1F]" />
+          </div>
+          <div class="grid grid-cols-1 gap-2">
+            <button onclick="applyRenewOffer('${esc(p.id)}', 60000)" class="min-h-[44px] rounded-2xl bg-[#FF5A1F] text-white text-xs font-bold">⚡ Attiva per 1 Minuto (Test Auto-Ripristino)</button>
+            <button onclick="applyRenewOffer('${esc(p.id)}', ${DAY_MS})" class="min-h-[44px] rounded-2xl bg-[#4F46E5] text-white text-xs font-bold">⏱ Attiva per 24 Ore</button>
+            <button onclick="applyRenewOffer('${esc(p.id)}', ${7 * DAY_MS})" class="min-h-[44px] rounded-2xl bg-slate-900 text-white text-xs font-bold">⏱ Attiva per 7 Giorni</button>
+          </div>
+        </div>
+      `;
+    } else if (type === 'rename_shop') {
+      const m = loggedMerchant();
+      contentHtml = `
+        <div class="space-y-3">
+          <h2 class="font-display font-extrabold text-lg text-slate-900">Rinomina Negozio</h2>
+          <input id="rename-shop-input" type="text" value="${esc(m?.name || '')}" class="w-full px-3.5 py-3 rounded-2xl border border-slate-200 text-sm font-semibold" />
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="closeModal()" class="min-h-[44px] rounded-2xl border border-slate-200 text-xs font-bold">Annulla</button>
+            <button onclick="confirmRenameShop()" class="min-h-[44px] rounded-2xl bg-[#4F46E5] text-white text-xs font-bold">Salva</button>
+          </div>
+        </div>
+      `;
+    }
+
+    root.innerHTML = `
+      <div onclick="closeModal()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div onclick="event.stopPropagation()" class="animate-sheet bg-white w-full sm:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] p-5 shadow-2xl" style="padding-bottom: calc(var(--safe-bottom) + 22px);">
+          ${contentHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 11. HEADER & BOTTOM NAV RENDERERS + MAIN RENDER LOOP
+  // =========================================================================
+  function renderChrome() {
+    const sub = document.getElementById('header-subtitle');
+    const actionBtn = document.getElementById('header-action-btn');
+    if (state.mode === 'merchant') {
+      sub.textContent = 'AREA RIVENDITORI';
+      actionBtn.className = 'min-h-[40px] px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 border transition active:scale-95 bg-indigo-50 text-[#4F46E5] border-indigo-200';
+      actionBtn.innerHTML = '<span>🛍️</span><span>Vista Cliente</span>';
+    } else {
+      sub.textContent = 'LOCAL SHOPPING ITALIA';
+      const hasGps = Boolean(state.userLocation);
+      actionBtn.className = `min-h-[40px] px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 border transition active:scale-95 ${hasGps ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-indigo-50 text-[#4F46E5] border-indigo-200'}`;
+      actionBtn.innerHTML = hasGps ? '<span>📍</span><span>Intorno a te</span>' : '<span>🗺️</span><span>Mappa</span>';
+    }
+
+    const nav = document.getElementById('bottom-nav-items');
+    const items = state.mode === 'client' ? [
+      { id: 'products', icon: '🛍️', label: 'Prodotti', active: !state.isFullScreenMap && state.clientTab === 'products', fn: "setClientTab('products')" },
+      { id: 'shops', icon: '🏪', label: 'Negozi', active: !state.isFullScreenMap && state.clientTab === 'shops', fn: "setClientTab('shops')" },
+      { id: 'map', icon: '🗺️', label: 'Mappa', active: state.isFullScreenMap, fn: 'openFullScreenMap()' },
+      { id: 'merchant', icon: '📊', label: 'Rivenditori', active: false, fn: "switchMode('merchant')" }
+    ] : [
+      { id: 'catalog', icon: '📦', label: 'Catalogo', active: state.merchantTab === 'catalog', fn: "setMerchantTab('catalog')" },
+      { id: 'add', icon: '➕', label: 'Inserisci', active: state.merchantTab === 'add', fn: 'tryOpenAddProduct()' },
+      { id: 'plans', icon: '★', label: 'Piani', active: state.merchantTab === 'plans', fn: "setMerchantTab('plans')" },
+      { id: 'client', icon: '🛍️', label: 'Cliente', active: false, fn: "switchMode('client')" }
+    ];
+
+    nav.innerHTML = items.map(it => `
+      <button onclick="${it.fn}" class="min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-2xl transition ${it.active ? 'text-[#4F46E5]' : 'text-slate-400'}">
+        <span class="px-3.5 py-0.5 rounded-full text-base ${it.active ? 'bg-indigo-50' : ''}">${it.icon}</span>
+        <span class="text-[10px] font-bold">${it.label}</span>
+      </button>
+    `).join('');
+  }
+
+  function renderApp(remountMap = true) {
+    renderChrome();
+    const root = document.getElementById('app-root');
+    const activeElId = document.activeElement?.id;
+    const selStart = document.activeElement?.selectionStart;
+
+    root.innerHTML = state.mode === 'client' ? renderClientView() : renderMerchantView();
+    renderModal();
+
+    if (remountMap && state.mode === 'client' && !state.selectedShopId && !state.isFullScreenMap) {
+      mountPreviewMap();
+    }
+
+    // Preserve text input cursor during typing re-renders
+    if (activeElId) {
+      const nextEl = document.getElementById(activeElId);
+      if (nextEl && typeof nextEl.focus === 'function') {
+        nextEl.focus();
+        if (typeof selStart === 'number' && nextEl.setSelectionRange) {
+          try { nextEl.setSelectionRange(selStart, selStart); } catch (e) {}
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // 12. GLOBAL INTERACTION HANDLERS (EXPOSED TO INLINE EVENT ATTRIBUTES)
+  // =========================================================================
+  window.state = state;
+  window.renderApp = renderApp;
+  window.updateLivePreviewDom = updateLivePreviewDom;
+  window.requestDeviceLocation = requestDeviceLocation;
+
+  window.goHome = () => {
+    state.mode = 'client';
+    state.selectedShopId = null;
+    state.modal = null;
+    closeFullScreenMap();
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  window.handleHeaderAction = () => {
+    if (state.mode === 'merchant') switchMode('client');
+    else openFullScreenMap();
+  };
+
+  window.switchMode = (mode) => {
+    state.mode = mode;
+    state.isFullScreenMap = false;
+    document.getElementById('fullscreen-map-page').classList.add('hidden');
+    state.modal = null;
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  window.setClientTab = (tab) => {
+    state.mode = 'client';
+    state.clientTab = tab;
+    state.selectedShopId = null;
+    closeFullScreenMap();
+    renderApp();
+  };
+
+  window.openFullScreenMap = () => {
+    state.isFullScreenMap = true;
+    state.fsFocusOnUser = Boolean(state.userLocation);
+    document.getElementById('fullscreen-map-page').classList.remove('hidden');
+    renderChrome();
+    initFullScreenMap();
+  };
+
+  window.closeFullScreenMap = () => {
+    state.isFullScreenMap = false;
+    document.getElementById('fullscreen-map-page').classList.add('hidden');
+    if (fullScreenMap) { fullScreenMap.remove(); fullScreenMap = null; }
+    renderChrome();
+  };
+
+  window.toggleFullScreenFocus = () => {
+    state.fsFocusOnUser = !state.fsFocusOnUser;
+    initFullScreenMap();
+  };
+
+  window.openShopFromMap = (shopId) => {
+    closeFullScreenMap();
+    openStorefront(shopId);
+  };
+
+  window.openStorefront = (shopId) => {
+    state.mode = 'client';
+    state.selectedShopId = shopId;
+    state.sfQuery = '';
+    state.sfCategory = 'all';
+    state.sfOnlyOffers = false;
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  window.closeStorefront = () => {
+    state.selectedShopId = null;
+    renderApp();
+  };
+
+  window.openProductDetail = (id) => openModal('product_detail', id);
+  window.openModal = (type, payload = null) => { state.modal = { type, payload }; renderModal(); };
+  window.closeModal = () => { state.modal = null; renderModal(); };
+
+  window.notifyBackInStock = (id) => {
+    const p = state.products.find(x => x.id === id);
+    closeModal();
+    showToast(`Ti avviseremo su PACOO appena "${p ? p.name : 'questo articolo'}" torna disponibile!`);
+  };
+
+  window.updateClientQuery = (val) => {
+    if (state.clientTab === 'products') state.productQuery = val;
+    else state.shopQuery = val;
+    renderApp(false);
+  };
+
+  window.selectCategory = (cat) => {
+    state.selectedCategory = (state.selectedCategory === cat && cat !== 'all') ? 'all' : cat;
+    renderApp();
+  };
+
+  window.quickToggleNearest = () => {
+    state.sortOption = state.sortOption === 'nearest' ? 'featured' : 'nearest';
+    renderApp();
+  };
+
+  window.quickCyclePriceSort = () => {
+    state.sortOption = state.sortOption === 'price_asc' ? 'price_desc' : (state.sortOption === 'price_desc' ? 'featured' : 'price_asc');
+    renderApp();
+  };
+
+  window.quickToggleDiscount = () => {
+    if (state.minDiscountPct > 0 || state.sortOption === 'discount_desc') {
+      state.minDiscountPct = 0;
+      if (state.sortOption === 'discount_desc') state.sortOption = 'featured';
+    } else {
+      state.minDiscountPct = 1;
+      state.sortOption = 'discount_desc';
+    }
+    renderApp();
+  };
+
+  window.clearClientFilters = () => {
+    state.productQuery = '';
+    state.shopQuery = '';
+    state.selectedCategory = 'all';
+    state.sortOption = 'featured';
+    state.priceBand = 'all';
+    state.minDiscountPct = 0;
+    state.maxDistanceKm = null;
+    renderApp();
+  };
+
+  // Merchant Actions
+  window.loginMerchant = (user, pass) => {
+    const u = String(user || '').trim().toLowerCase();
+    const p = String(pass || '').trim();
+    const acc = MERCHANT_ACCOUNTS.find(a => a.username === u && a.password === p);
+    if (!acc) {
+      showToast('Credenziali non valide. Usa nanetti, nanettigold o nanettiplatinum (pass: nanetti)');
+      return;
+    }
+    state.loggedShopId = acc.shopId;
+    state.merchantTab = 'catalog';
+    state.form = defaultProductForm();
+    saveState();
+    const s = shopById(acc.shopId);
+    showToast(`Benvenuto @${acc.username}! Accesso a "${s?.name || 'Negozio'}" (${PLANS[s?.planId]?.name}).`);
+    renderApp();
+  };
+
+  window.logoutMerchant = () => {
+    state.loggedShopId = null;
+    state.merchantTab = 'catalog';
+    saveState();
+    showToast('Disconnesso dall\'Area Rivenditori.');
+    renderApp();
+  };
+
+  window.setMerchantTab = (tab) => {
+    state.merchantTab = tab;
+    if (tab !== 'add') state.form = defaultProductForm();
+    renderApp();
+  };
+
+  window.tryOpenAddProduct = () => {
+    const m = loggedMerchant();
+    if (!m) return;
+    const plan = PLANS[m.planId] || PLANS.free;
+    if (!state.form.editingProductId && productsForShop(m.id).length >= plan.maxProducts) {
+      openModal('limit_blocked');
+      return;
+    }
+    state.merchantTab = 'add';
+    state.form = defaultProductForm();
+    renderApp();
+  };
+
+  window.activatePlan = (planId) => {
+    const m = loggedMerchant();
+    if (!m) return;
+    if (m.planId === planId) {
+      showToast(`Hai già attivo il ${PLANS[planId].name}!`);
+      return;
+    }
+    m.planId = planId;
+    m.billingCycle = state.billingCycle;
+    saveState();
+    showToast(`${PLANS[planId].name} attivato per @${m.ownerUsername}!`);
+    renderApp();
+  };
+
+  window.confirmRenameShop = () => {
+    const m = loggedMerchant();
+    const val = (document.getElementById('rename-shop-input')?.value || '').trim();
+    if (m && val) {
+      m.name = val;
+      saveState();
+      closeModal();
+      showToast(`Nome negozio aggiornato in "${val}"!`);
+      renderApp();
+    }
+  };
+
+  window.simulateNineProducts = () => {
+    const m = loggedMerchant();
+    if (!m) return;
+    const existing = productsForShop(m.id).length;
+    if (existing >= 9) { showToast(`Hai già ${existing} prodotti reali in questo account!`); return; }
+    const needed = 9 - existing;
+    const templates = [
+      ['Sneakers Running Carbon Pro', 'Calzature', 149, 109, PRESET_PHOTOS[0].url],
+      ['Cuffie Wireless ANC Studio', 'Elettronica', 229, 169, PRESET_PHOTOS[1].url],
+      ['Giacca Tecnica Urban Rain', 'Abbigliamento', 135, 95, PRESET_PHOTOS[2].url],
+      ['Borsa Tracolla Pelle Italia', 'Accessori', 189, 139, PRESET_PHOTOS[3].url],
+      ['Tuta Sportiva Performance', 'Sport', 110, null, PRESET_PHOTOS[2].url],
+      ['Set Degustazione DOP Roma', 'Alimentari', 34, 24, PRESET_PHOTOS[4].url],
+      ['Lampada Design Wireless LED', 'Casa', 68, null, PRESET_PHOTOS[1].url],
+      ['Profumo Eau de Parfum 100ml', 'Bellezza', 79, 59, PRESET_PHOTOS[3].url],
+      ['Sneakers Leather Classic', 'Calzature', 129, 89, PRESET_PHOTOS[0].url]
+    ];
+    const now = Date.now();
+    for (let i = 0; i < needed; i++) {
+      const t = templates[(existing + i) % templates.length];
+      state.products.unshift({
+        id: `real-sim-${now}-${i}`,
+        shopId: m.id,
+        name: `${t[0]} #${existing + i + 1}`,
+        model: `PAC-${100 + existing + i}`,
+        ean: generateItalianEan13(),
+        category: t[1],
+        description: `Prodotto reale disponibile subito presso ${m.name}.`,
+        imageUrl: t[4],
+        initialPrice: t[2],
+        offerPrice: t[3],
+        isOfferActive: Boolean(t[3]),
+        offerExpiresAt: t[3] ? now + DAY_MS : null,
+        offerStatus: t[3] ? 'active' : 'none',
+        isBait: false,
+        isAvailable: true,
+        soldOutLabel: null,
+        hasVariants: VARIANT_CATEGORIES.has(t[1]),
+        colors: VARIANT_CATEGORIES.has(t[1]) ? [PRESET_COLORS[0], PRESET_COLORS[3]] : [],
+        sizes: t[1] === 'Calzature' ? ['40', '41', '42', '43'] : (VARIANT_CATEGORIES.has(t[1]) ? ['S', 'M', 'L'] : []),
+        createdAt: now - i * 1000
+      });
+    }
+    saveState();
+    showToast(`Popolati ${existing + needed} prodotti reali in "${m.name}"!`);
+    renderApp();
+  };
+
+  window.toggleProductAvailability = (id) => {
+    const p = state.products.find(x => x.id === id);
+    if (!p) return;
+    p.isAvailable = !p.isAvailable;
+    p.soldOutLabel = p.isAvailable ? null : 'Esaurito in negozio';
+    saveState();
+    showToast(p.isAvailable ? `"${p.name}" rimesso DISPONIBILE!` : `"${p.name}" segnato come ESAURITO.`);
+    renderApp();
+  };
+
+  window.deleteProduct = (id) => {
+    const p = state.products.find(x => x.id === id);
+    state.products = state.products.filter(x => x.id !== id);
+    saveState();
+    if (p) showToast(`"${p.name}" rimosso dal catalogo.`);
+    renderApp();
+  };
+
+  window.applyRenewOffer = (id, durationMs) => {
+    const p = state.products.find(x => x.id === id);
+    const val = parseFloat(String(document.getElementById('renew-price-input')?.value || '').replace(',', '.'));
+    if (!p || !val || val <= 0 || val >= p.initialPrice) {
+      showToast('Inserisci un prezzo offerta inferiore al prezzo iniziale.');
+      return;
+    }
+    p.isAvailable = true;
+    p.soldOutLabel = null;
+    p.offerPrice = val;
+    p.isOfferActive = true;
+    p.offerExpiresAt = Date.now() + durationMs;
+    p.offerStatus = 'active';
+    saveState();
+    closeModal();
+    showToast(`Offerta lampo attiva per "${p.name}"! Ripristino automatico alla scadenza.`);
+    renderApp();
+  };
+
+  window.startEditProduct = (id) => {
+    const p = state.products.find(x => x.id === id);
+    if (!p) return;
+    const isShoes = p.category === 'Calzature' || (p.sizes || []).some(s => /^\d+$/.test(s));
+    state.form = {
+      editingProductId: p.id,
+      name: p.name,
+      model: p.model,
+      ean: p.ean,
+      category: p.category,
+      description: p.description,
+      imageUrl: p.imageUrl,
+      initialPrice: p.initialPrice.toFixed(2),
+      enableOffer: p.isOfferActive,
+      offerPrice: (p.offerPrice || p.initialPrice * 0.8).toFixed(2),
+      offerDurationLabel: 'Personalizzata',
+      offerExpiresAt: p.offerExpiresAt || (Date.now() + DAY_MS),
+      hasVariants: p.hasVariants,
+      selectedColors: [...(p.colors || [])],
+      sizePreset: isShoes ? 'shoes' : 'apparel',
+      selectedSizes: [...(p.sizes || [])],
+      customColorName: '',
+      customColorHex: '#7C3AED'
+    };
+    state.merchantTab = 'add';
+    renderApp();
+  };
+
+  window.cancelEditProduct = () => {
+    state.form = defaultProductForm();
+    state.merchantTab = 'catalog';
+    renderApp();
+  };
+
+  window.generateEditorEan = () => {
+    const ean = generateItalianEan13();
+    state.form.ean = ean;
+    const inp = document.getElementById('editor-ean-input');
+    if (inp) inp.value = ean;
+    showToast(`Codice EAN-13 italiano generato: ${ean}`);
+  };
+
+  window.setEditorCategory = (cat) => {
+    state.form.category = cat;
+    const autoVar = VARIANT_CATEGORIES.has(cat);
+    state.form.hasVariants = autoVar;
+    if (cat === 'Calzature') {
+      state.form.sizePreset = 'shoes';
+      state.form.selectedSizes = ['40', '41', '42', '43'];
+    } else if (autoVar && state.form.sizePreset === 'shoes') {
+      state.form.sizePreset = 'apparel';
+      state.form.selectedSizes = ['S', 'M', 'L'];
+    }
+    renderApp();
+  };
+
+  window.toggleEditorColor = (name, hex) => {
+    const idx = state.form.selectedColors.findIndex(c => c.name === name);
+    if (idx >= 0) state.form.selectedColors.splice(idx, 1);
+    else state.form.selectedColors.push({ name, hex });
+    renderApp();
+  };
+
+  window.addCustomEditorColor = () => {
+    const name = (state.form.customColorName || '').trim() || 'Personalizzato';
+    if (!state.form.selectedColors.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+      state.form.selectedColors.push({ name, hex: state.form.customColorHex || '#7C3AED' });
+    }
+    state.form.customColorName = '';
+    renderApp();
+  };
+
+  window.setEditorSizePreset = (preset) => {
+    state.form.sizePreset = preset;
+    state.form.selectedSizes = preset === 'shoes' ? ['40', '41', '42', '43'] : ['S', 'M', 'L'];
+    renderApp();
+  };
+
+  window.toggleEditorSize = (sz) => {
+    const idx = state.form.selectedSizes.indexOf(sz);
+    if (idx >= 0) state.form.selectedSizes.splice(idx, 1);
+    else state.form.selectedSizes.push(sz);
+    renderApp();
+  };
+
+  window.handlePhotoFileUpload = (ev) => {
+    const file = ev.target?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
+        state.form.imageUrl = reader.result;
+        showToast('Foto prodotto caricata!');
+        renderApp();
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  window.setQuickOfferTimer = (ms, label) => {
+    state.form.enableOffer = true;
+    state.form.offerDurationLabel = label;
+    state.form.offerExpiresAt = Date.now() + ms;
+    showToast(`Timer impostato: ${label}. Pubblica per avviare il conto alla rovescia!`);
+    renderApp();
+  };
+
+  window.submitProductForm = () => {
+    const m = loggedMerchant();
+    if (!m) return;
+    const f = state.form;
+    const plan = PLANS[m.planId] || PLANS.free;
+    if (!f.editingProductId && productsForShop(m.id).length >= plan.maxProducts) {
+      openModal('limit_blocked');
+      return;
+    }
+
+    const name = f.name.trim();
+    if (!name) { showToast('Inserisci il Nome del prodotto.'); return; }
+    const initP = parseFloat(String(f.initialPrice).replace(',', '.'));
+    if (!initP || initP <= 0) { showToast('Inserisci un Prezzo Iniziale valido.'); return; }
+
+    let isOfferActive = false, offerPrice = null, offerExpiresAt = null, offerStatus = 'none';
+    if (f.enableOffer) {
+      const offP = parseFloat(String(f.offerPrice).replace(',', '.'));
+      if (!offP || offP <= 0 || offP >= initP) {
+        showToast('Il Prezzo Offerta deve essere inferiore al Prezzo Iniziale.');
+        return;
+      }
+      if (f.offerExpiresAt <= Date.now()) {
+        showToast('La scadenza dell\'offerta deve essere nel futuro.');
+        return;
+      }
+      isOfferActive = true;
+      offerPrice = offP;
+      offerExpiresAt = f.offerExpiresAt;
+      offerStatus = 'active';
+    }
+
+    const now = Date.now();
+    const prodObj = {
+      id: f.editingProductId || `real-${now}`,
+      shopId: m.id,
+      name,
+      model: f.model.trim() || `MOD-${Math.floor(100 + Math.random() * 900)}`,
+      ean: f.ean.trim() || generateItalianEan13(),
+      category: f.category,
+      description: f.description.trim() || `Disponibile subito presso ${m.name}.`,
+      imageUrl: safeImgUrl(f.imageUrl),
+      initialPrice: initP,
+      offerPrice,
+      isOfferActive,
+      offerExpiresAt,
+      offerStatus,
+      isBait: false,
+      isAvailable: true,
+      soldOutLabel: null,
+      hasVariants: f.hasVariants,
+      colors: f.hasVariants ? [...f.selectedColors] : [],
+      sizes: f.hasVariants ? [...f.selectedSizes] : [],
+      createdAt: now
+    };
+
+    const existingIdx = state.products.findIndex(p => p.id === prodObj.id);
+    if (existingIdx >= 0) state.products[existingIdx] = prodObj;
+    else state.products.unshift(prodObj);
+
+    state.form = defaultProductForm();
+    state.merchantTab = 'catalog';
+    saveState();
+    showToast(existingIdx >= 0 ? `Prodotto "${prodObj.name}" aggiornato!` : `"${prodObj.name}" pubblicato da @${m.ownerUsername}! Ora è #1 su PACOO.`);
+    renderApp();
+  };
+
+  window.resetDemoData = () => {
+    state.shops = createSeedShops();
+    state.products = createSeedProducts();
+    state.loggedShopId = null;
+    state.selectedShopId = null;
+    state.modal = null;
+    clearClientFilters();
+    saveState();
+    showToast('Dati demo PACOO ripristinati!');
+    renderApp();
+  };
+
+  // Android Back Button bridge (called by MainActivity BackHandler)
+  window.pacooHandleBack = () => {
+    if (state.modal) { closeModal(); return true; }
+    if (state.isFullScreenMap) { closeFullScreenMap(); return true; }
+    if (state.selectedShopId) { closeStorefront(); return true; }
+    if (state.mode === 'merchant') {
+      if (loggedMerchant() && state.merchantTab !== 'catalog') {
+        setMerchantTab('catalog');
+      } else {
+        switchMode('client');
+      }
+      return true;
+    }
+    return false;
+  };
+
+  // =========================================================================
+  // 13. BOOTSTRAP
+  // =========================================================================
+  runExpirationEngine();
+  renderApp();
+  // Silently request device geolocation on first load
+  requestDeviceLocation(false);
+})();
+</script>
+</body>
+</html>

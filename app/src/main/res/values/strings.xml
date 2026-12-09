@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">Pacoo</string>
+    <string name="brand_subtitle">Local Shopping Italia • Roma</string>
+    <string name="tab_client_view">Vista Cliente</string>
+    <string name="tab_merchant_area">Area Rivenditori</string>
+    <string name="nav_products">Prodotti</string>
+    <string name="nav_shops">Negozi</string>
+    <string name="nav_map">Mappa</string>
+    <string name="nav_merchant">Rivenditori</string>
+    <string name="nav_catalog">Catalogo</string>
+    <string name="nav_add">Nuovo</string>
+    <string name="nav_plans">Piani</string>
+    <string name="nav_client">Cliente</string>
+    <string name="search_products_hint">Cerca Nome, Modello o Codice EAN...</string>
+    <string name="search_shops_hint">Cerca Negozio, Indirizzo o Categoria...</string>
+    <string name="only_active_offers">Solo Offerte</string>
+    <string name="hide_sold_out">Nascondi esauriti</string>
+    <string name="reset_demo">Reset</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Pacoo",
+  "description": "Local Shopping Italia: scopri prodotti disponibili, negozi locali e offerte lampo vicino a te con mappa di Roma e Area Rivenditori.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
