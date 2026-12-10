@@ -161,7 +161,7 @@ fun MapPreviewCard(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(11.dp))
-                            .background(if (userLocation != null) colors.platinumGradient else colors.primaryGradient),
+                            .background(colors.primaryGradient),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -301,9 +301,8 @@ fun MapPreviewCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            LegendDot(colors.platinumCyan, "Platinum")
-                            LegendDot(colors.gold, "Gold")
-                            LegendDot(colors.electricIndigo, "Free")
+                            LegendDot(colors.electricIndigo, "Negozi")
+                            LegendDot(Color(0xFF2563EB), "Raggio 10 km")
                         }
                     }
 
@@ -531,9 +530,8 @@ fun FullScreenMapScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        LegendDot(colors.platinumCyan, "Platinum")
-                        LegendDot(colors.gold, "Gold")
-                        LegendDot(colors.electricIndigo, "Free")
+                        LegendDot(colors.electricIndigo, "Negozi")
+                        LegendDot(Color(0xFF2563EB), "Raggio 10 km")
                     }
                 }
 
@@ -937,7 +935,7 @@ private fun MapViewportCanvas(
         val orderedShops = remember(shops) {
             shops.sortedWith(
                 compareBy<ShopEntity> { s -> if (productsForShop(s.id).any { !it.isSoldOut }) 1 else 0 }
-                    .thenBy { it.plan.priorityRank }
+                    .thenBy { it.name }
             )
         }
 
@@ -948,11 +946,7 @@ private fun MapViewportCanvas(
             }
             val shopProducts = productsForShop(shop.id)
             val isMuted = shopProducts.none { !it.isSoldOut }
-            val pinSizeDp = when (shop.plan) {
-                SubscriptionPlan.PLATINUM -> if (interactive) 46.dp else 36.dp
-                SubscriptionPlan.GOLD -> if (interactive) 38.dp else 30.dp
-                SubscriptionPlan.FREE -> if (interactive) 32.dp else 26.dp
-            }
+            val pinSizeDp = if (interactive) 36.dp else 28.dp
             val pinHalfPx = with(density) { (pinSizeDp / 2).toPx() }
             val isSelected = selectedShopId == shop.id
 
@@ -969,35 +963,13 @@ private fun MapViewportCanvas(
                     .testTag("map_pin_${shop.id}"),
                 contentAlignment = Alignment.Center
             ) {
-                if (shop.plan == SubscriptionPlan.PLATINUM && !isMuted) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .scale(pulseScale)
-                            .alpha(pulseAlpha)
-                            .clip(CircleShape)
-                            .background(colors.platinumCyan)
-                    )
-                }
-
-                val pinBrush = when (shop.plan) {
-                    SubscriptionPlan.PLATINUM -> colors.platinumGradient
-                    SubscriptionPlan.GOLD -> colors.goldGradient
-                    SubscriptionPlan.FREE -> colors.primaryGradient
-                }
-                val symbol = when (shop.plan) {
-                    SubscriptionPlan.PLATINUM -> "★"
-                    SubscriptionPlan.GOLD -> "◆"
-                    SubscriptionPlan.FREE -> "●"
-                }
-
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .scale(if (isSelected) 1.16f else 1f)
                         .alpha(if (isMuted) 0.74f else 1f)
                         .clip(CircleShape)
-                        .background(pinBrush)
+                        .background(colors.primaryGradient)
                         .border(
                             width = if (isSelected) 3.5.dp else 2.5.dp,
                             color = Color.White,
@@ -1006,7 +978,7 @@ private fun MapViewportCanvas(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = symbol,
+                        text = "●",
                         color = Color.White,
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -1078,7 +1050,17 @@ private fun MapShopPopupCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PlanBadgePill(plan = shop.plan, compact = true)
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.indigoSoft
+                    ) {
+                        Text(
+                            text = shop.category,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.electricIndigo,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         Icon(Icons.Filled.LocationOn, contentDescription = null, tint = colors.electricIndigo, modifier = Modifier.size(13.dp))
                         Text("%.1f km".format(distKm), style = MaterialTheme.typography.labelSmall, color = colors.electricIndigo)
