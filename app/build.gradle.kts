@@ -79,6 +79,10 @@ abstract class SyncPwaAssetsTask : DefaultTask() {
   @get:PathSensitive(PathSensitivity.RELATIVE)
   abstract val manifestJsonFile: RegularFileProperty
 
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val pacooLogoFile: RegularFileProperty
+
   @get:OutputDirectory
   abstract val outputDir: DirectoryProperty
 
@@ -88,6 +92,7 @@ abstract class SyncPwaAssetsTask : DefaultTask() {
     out.mkdirs()
     indexHtmlFile.get().asFile.copyTo(out.resolve("index.html"), overwrite = true)
     manifestJsonFile.get().asFile.copyTo(out.resolve("manifest.json"), overwrite = true)
+    pacooLogoFile.get().asFile.copyTo(out.resolve("pacoo_logo.jpg"), overwrite = true)
   }
 }
 
@@ -97,6 +102,7 @@ androidComponents {
     val syncTask = tasks.register<SyncPwaAssetsTask>("sync${capName}PwaAssets") {
       indexHtmlFile.set(rootProject.layout.projectDirectory.file("index.html"))
       manifestJsonFile.set(rootProject.layout.projectDirectory.file("manifest.json"))
+      pacooLogoFile.set(rootProject.layout.projectDirectory.file("pacoo_logo.jpg"))
     }
     variant.sources.assets?.addGeneratedSourceDirectory(syncTask, SyncPwaAssetsTask::outputDir)
   }

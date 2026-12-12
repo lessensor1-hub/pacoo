@@ -1,22 +1,22 @@
 {
-  "name": "PACOO – Local Shopping Italia",
+  "name": "PACOO – Pensaci Tuuu!",
   "short_name": "PACOO",
-  "description": "Portale italiano di Local Shopping, offerte lampo geolocalizzate e vetrine di quartiere.",
+  "description": "Portale italiano di Local Shopping, offerte lampo geolocalizzate e vetrine di quartiere. PACOO – Pensaci Tuuu!",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#F8FAFC",
-  "theme_color": "#4F46E5",
+  "background_color": "#F4FAFF",
+  "theme_color": "#0077CC",
   "lang": "it-IT",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%234F46E5'/%3E%3Cstop offset='100%25' stop-color='%237C3AED'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='46' fill='url(%23g)'/%3E%3Cpath d='M62 56 A34 22 0 0 1 130 56' fill='none' stroke='rgba(255,255,255,0.45)' stroke-width='10' stroke-linecap='round'/%3E%3Cpath d='M64 62 V142 M64 62 H104 C126 62 126 108 104 108 H64' fill='none' stroke='%23FFFFFF' stroke-width='20' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='140' cy='140' r='26' fill='%23FFFFFF'/%3E%3Ccircle cx='140' cy='140' r='19' fill='%23FF5A1F'/%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%2300E5FF'/%3E%3Cstop offset='55%25' stop-color='%230077CC'/%3E%3Cstop offset='100%25' stop-color='%23003B73'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='46' fill='%23FFFFFF'/%3E%3Crect x='14' y='14' width='164' height='164' rx='36' fill='url(%23g)'/%3E%3Ccircle cx='66' cy='80' r='24' fill='%23FFFFFF'/%3E%3Ccircle cx='126' cy='80' r='24' fill='%23FFFFFF'/%3E%3Ccircle cx='66' cy='80' r='10' fill='%23003B73'/%3E%3Ccircle cx='126' cy='80' r='10' fill='%23003B73'/%3E%3Cpath d='M78 118 Q96 136 114 118' fill='none' stroke='%23FFE600' stroke-width='12' stroke-linecap='round'/%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml",
       "purpose": "any maskable"
     },
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%234F46E5'/%3E%3Cstop offset='100%25' stop-color='%237C3AED'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='512' height='512' rx='120' fill='url(%23g)'/%3E%3Cpath d='M165 148 A92 58 0 0 1 347 148' fill='none' stroke='rgba(255,255,255,0.45)' stroke-width='26' stroke-linecap='round'/%3E%3Cpath d='M170 165 V380 M170 165 H276 C336 165 336 288 276 288 H170' fill='none' stroke='%23FFFFFF' stroke-width='54' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='372' cy='372' r='68' fill='%23FFFFFF'/%3E%3Ccircle cx='372' cy='372' r='50' fill='%23FF5A1F'/%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%2300E5FF'/%3E%3Cstop offset='55%25' stop-color='%230077CC'/%3E%3Cstop offset='100%25' stop-color='%23003B73'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='512' height='512' rx='120' fill='%23FFFFFF'/%3E%3Crect x='36' y='36' width='440' height='440' rx='96' fill='url(%23g)'/%3E%3Ccircle cx='176' cy='214' r='64' fill='%23FFFFFF'/%3E%3Ccircle cx='336' cy='214' r='64' fill='%23FFFFFF'/%3E%3Ccircle cx='176' cy='214' r='26' fill='%23003B73'/%3E%3Ccircle cx='336' cy='214' r='26' fill='%23003B73'/%3E%3Cpath d='M208 316 Q256 364 304 316' fill='none' stroke='%23FFE600' stroke-width='30' stroke-linecap='round'/%3E%3C/svg%3E",
       "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any maskable"

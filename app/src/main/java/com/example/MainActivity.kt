@@ -17,8 +17,10 @@ import android.util.Base64
 import android.util.Log
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -77,11 +79,26 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Configure Firebase App Check with launch intent before any UI or Firebase operations
         configureAppCheck(this, intent)
 
-        // STEP 2: Initialize UI
+        // STEP 2: Clear stale/unsigned Chromium variations seed cache before WebView init
+        clearStaleWebViewVariationSeeds()
+
+        // STEP 3: Initialize UI
         enableEdgeToEdge()
         setContent {
             PacooTheme {
                 PacooStandalonePwaHost()
+            }
+        }
+    }
+
+    private fun clearStaleWebViewVariationSeeds() {
+        runCatching {
+            val webViewDir = getDir("webview", Context.MODE_PRIVATE)
+            listOf("variations_seed", "variations_seed_new", "variations_stamp").forEach { name ->
+                val seedFile = File(webViewDir, name)
+                if (seedFile.exists() && seedFile.isFile) {
+                    seedFile.delete()
+                }
             }
         }
     }
@@ -339,7 +356,12 @@ private fun PacooStandalonePwaHost() {
 
     val htmlContent = remember(context) {
         runCatching {
-            context.assets.open("index.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val rawHtml = context.assets.open("index.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val logoDataUri = runCatching {
+                val bytes = context.assets.open("pacoo_logo.jpg").use { it.readBytes() }
+                "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            }.getOrNull()
+            if (logoDataUri != null) rawHtml.replace("./pacoo_logo.jpg", logoDataUri) else rawHtml
         }.getOrElse {
             "<!DOCTYPE html><html lang='it'><body style='font-family:sans-serif;padding:24px'><h2>PACOO</h2><p>Impossibile caricare index.html.</p></body></html>"
         }
@@ -381,7 +403,7 @@ private fun PacooStandalonePwaHost() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF8FAFC))
+            .background(Color(0xFFF4FAFF))
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         AndroidView(
@@ -390,7 +412,7 @@ private fun PacooStandalonePwaHost() {
                 .testTag("pacoo_pwa_webview"),
             factory = { ctx ->
                 WebView(ctx).apply {
-                    setBackgroundColor(AndroidColor.parseColor("#F8FAFC"))
+                    setBackgroundColor(AndroidColor.parseColor("#F4FAFF"))
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.setGeolocationEnabled(true)
@@ -569,6 +591,31 @@ private fun PacooStandalonePwaHost() {
                             }
                             return false
                         }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                Log.w(TAG, "WebView main-frame error: ${error?.description}")
+                            }
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView?,
+                            detail: RenderProcessGoneDetail?
+                        ): Boolean {
+                            Log.w(TAG, "WebView render process gone (didCrash=${detail?.didCrash()}), reloading content")
+                            view?.loadDataWithBaseURL(
+                                "https://pacoo.local/",
+                                htmlContent,
+                                "text/html",
+                                "UTF-8",
+                                null
+                            )
+                            return true
+                        }
                     }
 
                     webChromeClient = object : WebChromeClient() {
@@ -597,10 +644,17 @@ private fun PacooStandalonePwaHost() {
                         ): Boolean {
                             pendingFileCallback?.onReceiveValue(null)
                             pendingFileCallback = filePathCallback
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                            return true
+                            return runCatching {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                                true
+                            }.getOrElse { err ->
+                                Log.e(TAG, "Failed to launch photo picker", err)
+                                pendingFileCallback?.onReceiveValue(null)
+                                pendingFileCallback = null
+                                false
+                            }
                         }
                     }
 
