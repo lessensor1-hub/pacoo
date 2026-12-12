@@ -4875,7 +4875,9 @@
             merchQrConfig: { ...defaultMerchQrConfig(), ...(parsed.merchQrConfig || {}) },
             paypalOrders: Array.isArray(parsed.paypalOrders) ? parsed.paypalOrders : [],
             merchantReferrals: Array.isArray(parsed.merchantReferrals) ? parsed.merchantReferrals : [],
-            referralCoupons: Array.isArray(parsed.referralCoupons) ? parsed.referralCoupons : []
+            referralCoupons: Array.isArray(parsed.referralCoupons) ? parsed.referralCoupons : [],
+            superAdminPromptNotes: Array.isArray(parsed.superAdminPromptNotes) ? parsed.superAdminPromptNotes : [],
+            superAdminLastBackupAt: parsed.superAdminLastBackupAt || null
           };
         }
       }
@@ -4916,7 +4918,9 @@
       merchQrConfig: defaultMerchQrConfig(),
       paypalOrders: [],
       merchantReferrals: [],
-      referralCoupons: []
+      referralCoupons: [],
+      superAdminPromptNotes: [],
+      superAdminLastBackupAt: null
     };
   }
 
@@ -5013,6 +5017,8 @@
 
   const initialSimLoc = createSimulatedLocation(persisted.manualCountry || 'IT');
 
+  const DEMO_MERCHANT_SHOP_ID = 'shop-demo-sandbox';
+
   const state = {
     shops: persisted.shops,
     products: persisted.products,
@@ -5044,7 +5050,11 @@
 
     // SuperAdmin session kept strictly in memory (never persisted in localStorage)
     isSuperAdmin: false,
-    superAdminTab: 'stats', // 'stats' | 'merchants' | 'products' | 'alerts' | 'inbox'
+    superAdminTab: 'stats', // 'stats' | 'merchants' | 'products' | 'alerts' | 'inbox' | 'backup'
+    superAdminBackupPreviewTab: 'master_prompt', // 'master_prompt' | 'changelog' | 'zip_manifest'
+    superAdminPromptNotes: Array.isArray(persisted.superAdminPromptNotes) ? persisted.superAdminPromptNotes : [],
+    superAdminLastBackupAt: persisted.superAdminLastBackupAt || null,
+    superAdminBackupBusy: false,
     superAdminMerchantQuery: '',
     superAdminMerchantTierFilter: 'all', // 'all' | 'free' | 'gold' | 'platinum' | 'restricted'
     superAdminMerchantCountryFilter: 'all',
@@ -5105,11 +5115,17 @@
     sfOnlyOffers: false,
 
     // Merchant backoffice state
+    isMerchantDemo: false,
+    demoTierGuideExpanded: true,
     merchantAuthTab: 'login', // 'login' | 'register'
     merchantTab: 'catalog', // 'catalog' | 'add' | 'reviews' | 'plans' | 'tier_activate' | 'referral' | 'merch' | 'inbox'
     merchantCatalogQuery: '',
-    merchTemplate: 'poster', // 'poster' | 'tent' | 'flyers' | 'window'
+    merchTemplate: 'poster', // 'poster' | 'shelf_tags' | 'tent' | 'flyers' | 'window' | 'b2b_founders'
     merchTagline: '',
+    merchTheme: 'pacoo_ocean', // 'pacoo_ocean' | 'flash_amber' | 'minimal_ink'
+    merchShowTrustBadges: true,
+    merchShowLiveOffers: true,
+    merchPreviewFit: true,
     billingCycle: 'monthly', // 'monthly' | 'annual'
     preferredRegisterPlan: null, // null | 'free' | 'gold' | 'platinum'
     tierActivationPlan: 'gold', // 'gold' | 'platinum'
@@ -5149,6 +5165,7 @@
       const customShops = [];
       const shopOverrides = {};
       state.shops.forEach(s => {
+        if (s.id === DEMO_MERCHANT_SHOP_ID || s.isDemoSandbox) return;
         const base = BASE_SEED_SHOP_MAP.get(s.id);
         if (!base) {
           customShops.push(s);
@@ -5192,6 +5209,7 @@
       const customProducts = [];
       const productOverrides = {};
       state.products.forEach(p => {
+        if (p.shopId === DEMO_MERCHANT_SHOP_ID || p.isDemoSandbox) return;
         const base = BASE_SEED_PROD_MAP.get(p.id);
         if (!base) {
           customProducts.push(p);
@@ -5225,6 +5243,10 @@
         }
       });
       const deletedProductIds = [...BASE_SEED_PROD_MAP.keys()].filter(id => !currentProdIds.has(id));
+      const persistedLoggedShopId = state.loggedShopId === DEMO_MERCHANT_SHOP_ID ? null : state.loggedShopId;
+      const persistedInbox = state.inboxMessages
+        .filter(m => m.recipientId !== DEMO_MERCHANT_SHOP_ID && !m.isDemoSandbox)
+        .slice(0, 250);
 
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         v: 4,
@@ -5236,10 +5258,10 @@
         productOverrides,
         deletedProductIds,
         accounts: state.accounts,
-        loggedShopId: state.loggedShopId,
+        loggedShopId: persistedLoggedShopId,
         clientAccounts: state.clientAccounts,
         loggedClientId: state.loggedClientId,
-        inboxMessages: state.inboxMessages.slice(0, 250),
+        inboxMessages: persistedInbox,
         adminAlerts: state.adminAlerts.slice(0, 250),
         priceReports: state.priceReports.slice(0, 400),
         reviews: (state.reviews || []).slice(0, 500),
@@ -5248,7 +5270,9 @@
         merchQrConfig: state.merchQrConfig || defaultMerchQrConfig(),
         paypalOrders: (state.paypalOrders || []).slice(0, 120),
         merchantReferrals: (state.merchantReferrals || []).slice(0, 200),
-        referralCoupons: (state.referralCoupons || []).slice(0, 200)
+        referralCoupons: (state.referralCoupons || []).slice(0, 200),
+        superAdminPromptNotes: (state.superAdminPromptNotes || []).slice(0, 150),
+        superAdminLastBackupAt: state.superAdminLastBackupAt || null
       }));
     } catch (e) { /* quota fallback */ }
   }
@@ -6134,6 +6158,7 @@ ${reviewNodes}
 
   function mapVisibleShops() {
     return state.shops.filter(s => {
+      if (s.id === DEMO_MERCHANT_SHOP_ID || s.isDemoSandbox) return false;
       const r = getShopRestrictions(s);
       if (r.suspended || r.hideFromMap) return false;
       return s.isBait || productsForShop(s.id).length > 0;
@@ -6400,8 +6425,9 @@ ${reviewNodes}
     const uLng = state.userLocation.lng;
 
     const eligibleWithin10Km = state.products.filter(p => {
+      if (p.shopId === DEMO_MERCHANT_SHOP_ID || p.isDemoSandbox) return false;
       const s = shopById(p.shopId);
-      if (!s) return false;
+      if (!s || s.isDemoSandbox) return false;
       const r = getShopRestrictions(s);
       if (r.suspended || r.hideFromFeatured) return false;
       return haversineKm(uLat, uLng, s.lat, s.lng) <= FEATURED_MAX_KM;
@@ -6446,8 +6472,9 @@ ${reviewNodes}
   function getFilteredProducts() {
     const tokens = splitSearchTokens(state.productQuery);
     const list = state.products.filter(p => {
+      if (p.shopId === DEMO_MERCHANT_SHOP_ID || p.isDemoSandbox) return false;
       const s = shopById(p.shopId);
-      if (!s || isShopSuspended(s)) return false;
+      if (!s || s.isDemoSandbox || isShopSuspended(s)) return false;
       if (state.selectedCountryFilter !== 'all' && s.country !== state.selectedCountryFilter && state.selectedCity === 'all') return false;
       if (state.selectedCity !== 'all' && s.city !== state.selectedCity) return false;
       if (state.selectedCategory !== 'all' && p.category !== state.selectedCategory) return false;
@@ -6525,6 +6552,7 @@ ${reviewNodes}
   function getFilteredShops() {
     const tokens = splitSearchTokens(state.shopQuery);
     const list = state.shops.filter(s => {
+      if (s.id === DEMO_MERCHANT_SHOP_ID || s.isDemoSandbox) return false;
       if (isShopSuspended(s)) return false;
       if (state.selectedCountryFilter !== 'all' && s.country !== state.selectedCountryFilter && state.selectedCity === 'all') return false;
       if (state.selectedCity !== 'all' && s.city !== state.selectedCity) return false;
@@ -7469,22 +7497,28 @@ ${reviewNodes}
 
     const resultsHtml = renderClientResultsInner();
 
-    // Dedicated Area Rivenditori Card at the VERY BOTTOM of Client Home
-    const bottomMerchantCard = `
-      <section class="bg-slate-900 rounded-[26px] p-5 text-white shadow-lg border border-indigo-400/20 space-y-3">
-        <span class="inline-block px-3 py-1 rounded-full bg-white/15 text-indigo-200 text-[10px] font-extrabold tracking-wider uppercase">
-          ${esc(t('merchantCtaBadge'))}
-        </span>
-        <h3 class="font-display text-xl font-extrabold leading-snug">${esc(t('merchantCtaTitle'))}</h3>
-        <p class="text-xs text-slate-300 leading-relaxed">
-          ${esc(t('merchantCtaDesc'))}
-        </p>
-        <div class="grid grid-cols-2 gap-2.5 pt-0.5">
-          <button onclick="openMerchantAuth('login')" class="min-h-[48px] py-3 px-3 rounded-2xl bg-white text-[#0077CC] font-display font-extrabold text-xs shadow active:scale-[0.98] transition">
-            ${esc(t('merchantLogin'))}
-          </button>
-          <button onclick="openMerchantAuth('register')" class="min-h-[48px] py-3 px-3 rounded-2xl grad-primary text-white font-display font-extrabold text-xs shadow active:scale-[0.98] transition">
-            ${esc(t('merchantNew'))}
+    // Compact single-strip entry CTA to the dedicated Area Rivenditori screen (keeps Client Home clean & focused)
+    const bottomMerchantStrip = `
+      <section id="home-merchant-slim-cta" class="rounded-3xl bg-slate-900 border border-sky-400/20 px-4 py-3.5 sm:px-5 sm:py-4 text-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center text-lg font-extrabold shrink-0 shadow-xs">
+            🏪
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-display font-extrabold text-sm text-white leading-tight">Hai un negozio?</span>
+              <span class="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/35 text-amber-200 text-[10px] font-extrabold">
+                1 Anno Gratis (${state.foundersSpotsLeft}/${state.foundersTotalSpots})
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-300 leading-snug mt-0.5">
+              0% commissioni, AI da foto in 10s, Demo Backoffice e piani dedicati nell'Area Rivenditori.
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="home-open-merchant-area-btn" type="button" onclick="switchMode('merchant')" class="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 text-slate-950 font-display font-extrabold text-xs shadow active:scale-[0.98] transition whitespace-nowrap">
+            Area Rivenditori →
           </button>
         </div>
       </section>
@@ -7497,8 +7531,7 @@ ${reviewNodes}
         ${spotlightHtml}
         <div id="client-results-container" class="space-y-3">${resultsHtml}</div>
         ${mapPreviewHtml}
-        ${renderSocialProofSection(false)}
-        ${bottomMerchantCard}
+        ${bottomMerchantStrip}
         ${renderItalianInfoFooter()}
       </div>
     `;
@@ -9006,47 +9039,132 @@ ${reviewNodes}
     {
       id: 'poster',
       icon: '🖼️',
-      title: 'Locandina Vetrina & Banco',
-      subtitle: 'Formato A4 Verticale • Ideale vicino cassa o in vetrina',
+      title: 'Locandina Vetrina "Quartiere"',
+      subtitle: 'A4 Verticale • Offerte lampo reali, QR e 3 badge fiducia cliente',
       badge: 'Più usato'
     },
     {
-      id: 'tent',
+      id: 'shelf_tags',
       icon: '🏷️',
+      title: '6 Cartellini Svuota-Magazzino',
+      subtitle: '6 cartellini prezzo + QR ritagliabili (2×3) con le tue offerte attive',
+      badge: 'Fine Serie'
+    },
+    {
+      id: 'tent',
+      icon: '🪧',
       title: 'Cavalletto da Cassa Pieghevole',
-      subtitle: 'A4 con linea di piega centrale • Fronte/Retro da appoggio',
+      subtitle: 'A4 con piega centrale • Fronte/Retro "Blocchi in app, paghi in cassa"',
       badge: 'Da banco'
     },
     {
       id: 'flyers',
       icon: '🎟️',
-      title: '4 Flyer per Busta Acquisto',
-      subtitle: '4 cartoline ritagliabili A6 su un solo foglio A4 (2×2)',
+      title: '4 Cartoline da Busta Acquisto',
+      subtitle: '4 flyer ritagliabili A6 (2×2) con QR e 3 garanzie cliente',
       badge: 'Fidelizzazione'
     },
     {
       id: 'window',
       icon: '🚪',
       title: 'Vetrofania "Aperti 24/7"',
-      subtitle: 'Alta visibilità su porta/vetrina anche a negozio chiuso',
-      badge: '24/7'
+      subtitle: 'Alta visibilità su porta/vetrina per offerte lampo nel quartiere',
+      badge: '24/7 Vetrina'
+    },
+    {
+      id: 'b2b_founders',
+      icon: '🏆',
+      title: 'Scheda Passaparola & Fondatori',
+      subtitle: 'Volantino B2B per colleghi negozianti: AI 10s, Tier, 60gg & Demo',
+      badge: 'B2B • 1 Anno Gratis'
     }
   ];
 
+  const MERCH_PRINT_THEMES = {
+    pacoo_ocean: {
+      id: 'pacoo_ocean',
+      label: '🌊 Blu PACOO 2026',
+      desc: 'Colori ufficiali ad alto contrasto',
+      heroBg: 'linear-gradient(135deg,#00B4F0 0%,#0077CC 55%,#003B73 100%)',
+      darkBg: 'linear-gradient(160deg,#002B54 0%,#004B8D 52%,#0077CC 100%)',
+      heroText: '#FFFFFF',
+      heroSub: '#E0F2FE',
+      accent: '#0077CC',
+      dark: '#003B73',
+      highlightBg: '#FEF08A',
+      highlightText: '#003B73',
+      coral: '#FF5A1F',
+      softBg: '#F4FAFF',
+      border: '#7DD3FC',
+      qrColor: '#003B73',
+      isLightHeader: false
+    },
+    flash_amber: {
+      id: 'flash_amber',
+      label: '🔥 Oro Offerte Lampo',
+      desc: 'Impatto massimo per svuota-magazzino',
+      heroBg: 'linear-gradient(135deg,#F59E0B 0%,#EA580C 58%,#9A3412 100%)',
+      darkBg: 'linear-gradient(160deg,#431407 0%,#9A3412 50%,#EA580C 100%)',
+      heroText: '#FFFFFF',
+      heroSub: '#FFEDD5',
+      accent: '#EA580C',
+      dark: '#7C2D12',
+      highlightBg: '#FEF08A',
+      highlightText: '#7C2D12',
+      coral: '#DC2626',
+      softBg: '#FFF7ED',
+      border: '#FDBA74',
+      qrColor: '#7C2D12',
+      isLightHeader: false
+    },
+    minimal_ink: {
+      id: 'minimal_ink',
+      label: '🖤 Risparmio Inchiostro',
+      desc: 'Perfetto per stampanti B/N e laser',
+      heroBg: 'linear-gradient(135deg,#FFFFFF 0%,#F8FAFC 100%)',
+      darkBg: 'linear-gradient(160deg,#0F172A 0%,#1E293B 100%)',
+      heroText: '#0F172A',
+      heroSub: '#475569',
+      accent: '#0F172A',
+      dark: '#0F172A',
+      highlightBg: '#F1F5F9',
+      highlightText: '#0F172A',
+      coral: '#0F172A',
+      softBg: '#F8FAFC',
+      border: '#94A3B8',
+      qrColor: '#0F172A',
+      isLightHeader: true
+    }
+  };
+
   const MERCH_TAGLINE_PRESETS = [
-    'Offerte lampo esclusive e nuovi arrivi ogni settimana: seguici su PACOO!',
-    'Inquadra ora e salva il nostro negozio tra i Preferiti per non perdere i prossimi sconti!',
-    'Sconti a tempo limitato riservati a chi ci tiene d’occhio su PACOO!'
+    'Offerte lampo reali nel tuo quartiere: blocchi in app, ritiri e paghi direttamente in cassa.',
+    'Fine serie, ultimi numeri e occasioni del giorno con prezzi verificati e timer di scadenza!',
+    'Nessun pagamento online: inquadra il QR, verifica cosa c’è oggi in negozio e passa a ritirarlo.',
+    'Salva il nostro negozio su PACOO per ricevere in anteprima le prossime promo svuota-magazzino!'
   ];
 
   function renderPacooVectorBadgeSvg(size = 38) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}" role="img" aria-label="Logo PACOO"><defs><linearGradient id="pacooMerchGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#00C4FF"/><stop offset="100%" stop-color="#004B8D"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#pacooMerchGrad)"/><path d="M21 21 V48 M21 21 H35 C42 21 42 36 35 36 H21" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="47" cy="47" r="9" fill="#FFFFFF"/><circle cx="47" cy="47" r="6.5" fill="#FFE600"/></svg>`;
   }
 
-  function renderA4MerchSheetHtml(merchant, templateId = 'poster', customTagline = '') {
+  function getMerchantMerchOptions() {
+    return {
+      themeId: MERCH_PRINT_THEMES[state.merchTheme] ? state.merchTheme : 'pacoo_ocean',
+      showTrustBadges: state.merchShowTrustBadges !== false,
+      showLiveOffers: state.merchShowLiveOffers !== false
+    };
+  }
+
+  function renderA4MerchSheetHtml(merchant, templateId = 'poster', customTagline = '', options = null) {
+    const opts = options || getMerchantMerchOptions();
+    const theme = MERCH_PRINT_THEMES[opts.themeId] || MERCH_PRINT_THEMES.pacoo_ocean;
     const shopName = esc(merchant.name || 'Il Tuo Negozio');
     const shopAddress = esc(merchant.address || 'Centro Città');
+    const shopCity = esc(merchant.city || 'Roma');
     const shopCategory = esc(merchant.category || 'Negozio Partner');
+    const shopPlan = PLANS[merchant.planId] || PLANS.free;
+    const refCode = esc(merchant.referralCode || generateShopReferralCode(merchant));
     const qrUrl = buildShopMerchQrUrl(merchant);
     const barcodeText = buildShopMerchBarcodeText(merchant);
     const tagline = esc((customTagline || '').trim() || MERCH_TAGLINE_PRESETS[0]);
@@ -9054,52 +9172,191 @@ ${reviewNodes}
       try { const u = new URL(qrUrl); return u.hostname + (u.pathname !== '/' ? u.pathname : ''); } catch (e) { return 'pacoo.it/app'; }
     })();
 
-    const logoTag = (heightPx) => `<img src="${PACOO_OFFICIAL_LOGO_DATA_URI}" alt="PACOO – Pensaci Tuuu!" style="height:${heightPx}px;width:auto;object-fit:contain;display:block;border-radius:8px;" />`;
+    // Real catalog products sorted with active flash offers first
+    const shopProds = productsForShop(merchant.id)
+      .filter(p => !isProductSoldOut(p))
+      .sort((a, b) => {
+        const oa = a.isOfferActive ? 1 : 0;
+        const ob = b.isOfferActive ? 1 : 0;
+        if (ob !== oa) return ob - oa;
+        return effectiveDiscount(b) - effectiveDiscount(a);
+      });
+    const activeFlashOffers = shopProds.filter(p => p.isOfferActive && p.offerPrice);
 
+    const logoPill = (heightPx = 38) => `
+      <div style="background:#FFFFFF;border-radius:14px;padding:5px 10px;display:inline-flex;align-items:center;justify-content:center;border:1px solid ${theme.isLightHeader ? '#CBD5E1' : 'rgba(255,255,255,0.6)'};box-shadow:0 3px 10px rgba(15,23,42,0.1);">
+        <img src="${PACOO_OFFICIAL_LOGO_DATA_URI}" alt="PACOO – Pensaci Tuuu!" style="height:${heightPx}px;width:auto;object-fit:contain;display:block;border-radius:8px;mix-blend-mode:multiply;" />
+      </div>
+    `;
+
+    const trustBadgesGrid = (darkSurface = false, compact = false) => {
+      const items = [
+        { icon: '✓', title: 'Prodotti reali disponibili oggi in negozio' },
+        { icon: '✓', title: 'Nessun pagamento online: blocchi l’offerta e paghi in cassa' },
+        { icon: '✓', title: 'Prezzi verificati con timer di scadenza' }
+      ];
+      if (compact) {
+        return `
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+            ${items.map(it => `
+              <div style="background:${darkSurface ? 'rgba(255,255,255,0.12)' : '#ECFDF5'};border:1px solid ${darkSurface ? 'rgba(255,255,255,0.24)' : '#A7F3D0'};border-radius:10px;padding:6px 8px;display:flex;align-items:flex-start;gap:5px;">
+                <span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:999px;background:${darkSurface ? '#34D399' : '#059669'};color:#FFFFFF;font-size:9px;font-weight:900;flex-shrink:0;margin-top:1px;">${it.icon}</span>
+                <span style="font-size:8.5px;font-weight:800;line-height:1.25;color:${darkSurface ? '#FFFFFF' : '#064E3B'};">${it.title}</span>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+      return `
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;">
+          ${items.map(it => `
+            <div style="background:${darkSurface ? 'rgba(255,255,255,0.12)' : '#ECFDF5'};border:1.5px solid ${darkSurface ? 'rgba(255,255,255,0.24)' : '#6EE7B7'};border-radius:14px;padding:10px 11px;display:flex;align-items:flex-start;gap:7px;">
+              <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:999px;background:${darkSurface ? '#34D399' : '#059669'};color:#FFFFFF;font-size:11px;font-weight:900;flex-shrink:0;margin-top:1px;">${it.icon}</span>
+              <span style="font-size:10px;font-weight:800;line-height:1.3;color:${darkSurface ? '#FFFFFF' : '#064E3B'};">${it.title}</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    };
+
+    // =========================================================================
+    // TEMPLATE 2: 6 CARTELLINI SVUOTA-MAGAZZINO & FINE SERIE (2x3 su A4)
+    // =========================================================================
+    if (templateId === 'shelf_tags') {
+      const miniQr = renderQrCodeSvg(qrUrl, 84, theme.qrColor, '#FFFFFF');
+      const cardsData = [];
+      for (let i = 0; i < 6; i++) {
+        const p = shopProds[i];
+        if (p) {
+          const hasOffer = Boolean(p.isOfferActive && p.offerPrice);
+          const disc = hasOffer ? effectiveDiscount(p) : 0;
+          const variantHint = [
+            (p.sizes && p.sizes.length) ? `Taglie: ${p.sizes.slice(0, 4).join(', ')}` : '',
+            (p.colors && p.colors.length) ? `Colori: ${p.colors.slice(0, 2).map(c => c.name).join(', ')}` : ''
+          ].filter(Boolean).join(' • ');
+          cardsData.push({
+            isReal: true,
+            badge: hasOffer ? `⚡ OFFERTA LAMPO -${disc}%` : '📦 FINE SERIE IN NEGOZIO',
+            name: esc(p.name),
+            sub: esc(variantHint || `${p.category} • ${p.model || 'Disponibile oggi'}`),
+            priceMain: formatPriceIt(hasOffer ? p.offerPrice : p.initialPrice, merchant.country),
+            priceOld: hasOffer ? formatPriceIt(p.initialPrice, merchant.country) : '',
+            timer: hasOffer && p.offerExpiresAt ? `⏱️ Scade tra ${formatCountdown(p.offerExpiresAt)}` : '✓ Disponibile oggi in negozio'
+          });
+        } else {
+          cardsData.push({
+            isReal: false,
+            badge: '⚡ OFFERTA LAMPO • FINE SERIE',
+            name: 'Articolo in Offerta Speciale',
+            sub: `${shopCategory} • Scrivi modello/taglia o scansiona`,
+            priceMain: '€ _____',
+            priceOld: '€ _____',
+            timer: '✓ Blocca su PACOO • Paghi in cassa'
+          });
+        }
+      }
+
+      return `
+        <div class="a4-page" style="background:${theme.softBg};padding:8mm;display:flex;flex-direction:column;color:${theme.dark};">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4mm;padding-bottom:3mm;border-bottom:1.5px solid ${theme.border};">
+            <div style="display:flex;align-items:center;gap:8px;">
+              ${logoPill(24)}
+              <div style="font-size:9px;font-weight:900;color:${theme.dark};text-transform:uppercase;letter-spacing:0.08em;">
+                ✂️ 6 Cartellini Svuota-Magazzino & Scaffale • ${shopName} (${shopCity})
+              </div>
+            </div>
+            <div style="font-size:8.5px;font-weight:800;color:${theme.accent};">PACOO – Pensaci Tuuu! • Ritaglia lungo i bordi</div>
+          </div>
+
+          <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr 1fr;gap:4.5mm;">
+            ${cardsData.map(card => `
+              <div style="background:#FFFFFF;border:2px dashed ${theme.border};border-radius:16px;padding:11px 12px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <span style="background:${theme.isLightHeader ? '#0F172A' : theme.coral};color:#FFFFFF;font-size:8.5px;font-weight:900;padding:3px 9px;border-radius:999px;text-transform:uppercase;letter-spacing:0.04em;">
+                    ${card.badge}
+                  </span>
+                  <img src="${PACOO_OFFICIAL_LOGO_DATA_URI}" alt="PACOO" style="height:20px;width:auto;object-fit:contain;border-radius:4px;mix-blend-mode:multiply;" />
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0;">
+                  <div style="flex:1;min-width:0;">
+                    <div style="font-size:13px;font-weight:900;color:${theme.dark};line-height:1.18;margin-bottom:3px;max-height:32px;overflow:hidden;">${card.name}</div>
+                    <div style="font-size:8.5px;font-weight:700;color:#64748B;line-height:1.25;margin-bottom:7px;">${card.sub}</div>
+                    <div style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;">
+                      <span style="font-size:23px;font-weight:900;color:${theme.coral};line-height:1;">${card.priceMain}</span>
+                      ${card.priceOld ? `<span style="font-size:11.5px;font-weight:700;color:#94A3B8;text-decoration:line-through;">${card.priceOld}</span>` : ''}
+                    </div>
+                    <div style="margin-top:4px;font-size:8.5px;font-weight:800;color:${theme.accent};">${card.timer}</div>
+                  </div>
+                  <div style="flex-shrink:0;background:${theme.softBg};border:1.5px solid ${theme.border};border-radius:12px;padding:5px;text-align:center;">
+                    ${miniQr}
+                    <div style="font-size:7px;font-weight:900;color:${theme.dark};margin-top:2px;text-transform:uppercase;">Vedi su PACOO</div>
+                  </div>
+                </div>
+
+                <div style="border-top:1px solid #E2E8F0;padding-top:5px;display:flex;justify-content:space-between;align-items:center;font-size:7.8px;font-weight:800;color:#065F46;">
+                  <span>✓ Prezzo verificato • Nessun pagamento online: paghi in cassa</span>
+                  <span style="color:${theme.accent};">${shopCity}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // TEMPLATE 3: CAVALLETTO DA CASSA PIEGHEVOLE (FRONTE/RETRO)
+    // =========================================================================
     if (templateId === 'tent') {
-      const qrSvg = renderQrCodeSvg(qrUrl, 134, '#003B73', '#FFFFFF');
-      const barSvg = renderCode128BarcodeSvg(barcodeText, 168, 40, '#003B73');
+      const qrSvg = renderQrCodeSvg(qrUrl, 130, theme.qrColor, '#FFFFFF');
+      const barSvg = renderCode128BarcodeSvg(barcodeText, 166, 36, theme.qrColor);
       const halfCard = (isTop) => `
         <div class="a4-tent-half" style="${isTop ? 'transform:rotate(180deg);' : ''}">
-          <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #BAE6FD;padding-bottom:10px;margin-bottom:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid ${theme.border};padding-bottom:9px;margin-bottom:10px;">
             <div style="display:flex;align-items:center;gap:10px;">
-              ${logoTag(42)}
-              <div style="font-size:9px;font-weight:800;color:#0077CC;text-transform:uppercase;letter-spacing:0.08em;">Shopping Locale • Offerte Lampo</div>
+              ${logoPill(36)}
+              <div>
+                <div style="font-size:10px;font-weight:900;color:${theme.dark};">PACOO – Pensaci Tuuu!</div>
+                <div style="font-size:8.5px;font-weight:700;color:${theme.accent};">Offerte nei negozi vicini a te • ${shopCity}</div>
+              </div>
             </div>
             <div style="text-align:right;">
-              <div style="font-size:13px;font-weight:900;color:#003B73;">${shopName}</div>
-              <div style="font-size:9.5px;font-weight:600;color:#475569;">${shopAddress}</div>
+              <div style="font-size:13px;font-weight:900;color:${theme.dark};">${shopName}</div>
+              <div style="font-size:9px;font-weight:600;color:#475569;">📍 ${shopAddress}</div>
             </div>
           </div>
 
-          <div style="display:flex;align-items:center;gap:18px;flex:1;">
+          <div style="display:flex;align-items:center;gap:16px;flex:1;">
             <div style="flex:1.25;">
-              <div style="display:inline-block;background:#FEF9C3;border:1.5px solid #FACC15;color:#003B73;font-size:10px;font-weight:900;padding:4px 10px;border-radius:999px;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px;">
-                ⚡ Club Offerte & Fidelizzazione
+              <div style="display:inline-block;background:${theme.highlightBg};border:1.5px solid ${theme.border};color:${theme.highlightText};font-size:9.5px;font-weight:900;padding:3px 10px;border-radius:999px;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:7px;">
+                ⚡ Offerte Lampo nel tuo Quartiere
               </div>
-              <div style="font-size:22px;font-weight:900;line-height:1.12;color:#003B73;margin-bottom:8px;">
-                Ti è piaciuto acquistare qui?<br/><span style="color:#0077CC;">Tieni d'occhio le prossime promo!</span>
+              <div style="font-size:21px;font-weight:900;line-height:1.1;color:${theme.dark};margin-bottom:7px;">
+                Blocca le nostre offerte lampo in app:<br/><span style="color:${theme.accent};">ritiri e paghi qui in cassa!</span>
               </div>
-              <div style="font-size:11.5px;line-height:1.45;color:#475569;margin-bottom:12px;">
+              <div style="font-size:10.8px;line-height:1.4;color:#475569;margin-bottom:10px;">
                 ${tagline}
               </div>
-              <div style="display:flex;gap:8px;">
-                <div style="flex:1;background:#F4FAFF;border:1px solid #BAE6FD;border-radius:10px;padding:7px 9px;font-size:9.5px;color:#003B73;font-weight:700;">1️⃣ Inquadra il QR Code</div>
-                <div style="flex:1;background:#F4FAFF;border:1px solid #BAE6FD;border-radius:10px;padding:7px 9px;font-size:9.5px;color:#003B73;font-weight:700;">2️⃣ Apri l'App PACOO</div>
-                <div style="flex:1;background:#E0F2FE;border:1px solid #7DD3FC;border-radius:10px;padding:7px 9px;font-size:9.5px;color:#003B73;font-weight:800;">3️⃣ Salva ❤️ Preferiti</div>
-              </div>
+              ${opts.showTrustBadges ? trustBadgesGrid(false, true) : `
+                <div style="display:flex;gap:7px;">
+                  <div style="flex:1;background:${theme.softBg};border:1px solid ${theme.border};border-radius:10px;padding:7px 9px;font-size:9px;color:${theme.dark};font-weight:800;">1️⃣ Inquadra il QR</div>
+                  <div style="flex:1;background:${theme.softBg};border:1px solid ${theme.border};border-radius:10px;padding:7px 9px;font-size:9px;color:${theme.dark};font-weight:800;">2️⃣ Vedi le Offerte</div>
+                  <div style="flex:1;background:${theme.softBg};border:1px solid ${theme.border};border-radius:10px;padding:7px 9px;font-size:9px;color:${theme.dark};font-weight:800;">3️⃣ Paghi in Cassa</div>
+                </div>
+              `}
             </div>
 
-            <div style="width:196px;flex-shrink:0;background:#FFFFFF;border:2.5px solid #0077CC;border-radius:18px;padding:10px;text-align:center;box-shadow:0 6px 18px rgba(0,119,204,0.14);">
-              <div style="font-size:9px;font-weight:900;color:#0077CC;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:4px;">Inquadra con la fotocamera</div>
+            <div style="width:190px;flex-shrink:0;background:#FFFFFF;border:2.5px solid ${theme.accent};border-radius:18px;padding:9px;text-align:center;box-shadow:0 6px 18px rgba(15,23,42,0.1);">
+              <div style="font-size:8.5px;font-weight:900;color:${theme.accent};text-transform:uppercase;letter-spacing:0.08em;margin-bottom:4px;">📷 Inquadra con la fotocamera</div>
               <div style="display:flex;justify-content:center;">${qrSvg}</div>
-              <div style="margin-top:4px;border-top:1px dashed #93C5FD;padding-top:4px;display:flex;justify-content:center;">${barSvg}</div>
+              <div style="margin-top:4px;border-top:1px dashed ${theme.border};padding-top:4px;display:flex;justify-content:center;">${barSvg}</div>
             </div>
           </div>
 
-          <div style="margin-top:10px;padding-top:8px;border-top:1px solid #BAE6FD;display:flex;justify-content:space-between;align-items:center;font-size:9px;color:#475569;font-weight:700;">
-            <span>📱 App gratuita • 0% commissioni • Ritiro diretto in negozio</span>
-            <span style="color:#0077CC;">${esc(displayHost)}</span>
+          <div style="margin-top:8px;padding-top:7px;border-top:1px solid ${theme.border};display:flex;justify-content:space-between;align-items:center;font-size:8.8px;color:#475569;font-weight:700;">
+            <span>📱 App gratuita • Nessun pagamento online • 100% ritiro in negozio</span>
+            <span style="color:${theme.accent};font-weight:800;">${esc(displayHost)}</span>
           </div>
         </div>
       `;
@@ -9114,40 +9371,50 @@ ${reviewNodes}
       `;
     }
 
+    // =========================================================================
+    // TEMPLATE 4: 4 CARTOLINE DA BUSTA ACQUISTO (2x2 A6)
+    // =========================================================================
     if (templateId === 'flyers') {
-      const qrSvg = renderQrCodeSvg(qrUrl, 118, '#003B73', '#FFFFFF');
-      const barSvg = renderCode128BarcodeSvg(barcodeText, 152, 36, '#003B73');
+      const qrSvg = renderQrCodeSvg(qrUrl, 110, theme.qrColor, '#FFFFFF');
+      const barSvg = renderCode128BarcodeSvg(barcodeText, 146, 32, theme.qrColor);
       const singleCard = (idx) => `
-        <div style="background:#FFFFFF;border:1.5px dashed #7DD3FC;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden;">
-          <div style="background:linear-gradient(135deg,#00B4F0 0%,#0077CC 55%,#003B73 100%);color:#FFFFFF;border-radius:12px;padding:8px 11px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <div style="background:#FFFFFF;border-radius:10px;padding:3px 7px;display:flex;align-items:center;">
-              ${logoTag(26)}
+        <div style="background:#FFFFFF;border:1.5px dashed ${theme.border};border-radius:16px;padding:11px 13px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden;">
+          <div style="background:${theme.heroBg};${theme.isLightHeader ? 'border:1.5px solid #0F172A;' : ''}color:${theme.heroText};border-radius:12px;padding:7px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            ${logoPill(24)}
+            <div style="text-align:right;">
+              <div style="font-size:7.5px;font-weight:800;opacity:0.9;">Offerte nei negozi vicini a te</div>
+              <span style="display:inline-block;margin-top:2px;background:${theme.highlightBg};color:${theme.highlightText};padding:2px 7px;border-radius:999px;font-size:7.5px;font-weight:900;">📍 ${shopCity} • #${idx + 1}</span>
             </div>
-            <span style="background:#FFE600;color:#003B73;padding:3px 8px;border-radius:999px;font-size:8px;font-weight:900;">CARD #${idx + 1}</span>
           </div>
 
-          <div style="text-align:center;padding:8px 2px 4px;">
-            <div style="font-size:9.5px;font-weight:800;color:#0077CC;text-transform:uppercase;letter-spacing:0.06em;">🎁 Grazie per il tuo acquisto da</div>
-            <div style="font-size:16px;font-weight:900;color:#003B73;line-height:1.15;margin:2px 0;">${shopName}</div>
-            <div style="font-size:9px;color:#64748B;font-weight:600;">${shopAddress}</div>
+          <div style="text-align:center;padding:6px 2px 3px;">
+            <div style="font-size:9px;font-weight:900;color:${theme.accent};text-transform:uppercase;letter-spacing:0.06em;">⚡ Offerte Lampo nel tuo Quartiere</div>
+            <div style="font-size:15.5px;font-weight:900;color:${theme.dark};line-height:1.15;margin:2px 0;">${shopName}</div>
+            <div style="font-size:8.5px;color:#64748B;font-weight:600;">📍 ${shopAddress}</div>
           </div>
 
-          <div style="background:#F4FAFF;border:1.5px solid #BAE6FD;border-radius:14px;padding:8px 10px;text-align:center;">
-            <div style="font-size:10px;font-weight:800;color:#003B73;margin-bottom:4px;">Inquadra il QR per scoprire le nostre prossime Promo Lampo!</div>
+          <div style="background:${theme.softBg};border:1.5px solid ${theme.border};border-radius:14px;padding:7px 9px;text-align:center;">
+            <div style="font-size:9.5px;font-weight:800;color:${theme.dark};margin-bottom:4px;">Inquadra il QR: scopri i fine serie e le promo di oggi!</div>
             <div style="display:flex;justify-content:center;">${qrSvg}</div>
-            <div style="margin-top:4px;display:flex;justify-content:center;">${barSvg}</div>
+            <div style="margin-top:3px;display:flex;justify-content:center;">${barSvg}</div>
           </div>
 
-          <div style="text-align:center;padding-top:6px;">
-            <div style="font-size:9.5px;font-weight:700;color:#334155;line-height:1.3;">${tagline}</div>
-            <div style="margin-top:5px;font-size:8px;font-weight:800;color:#0077CC;">❤️ Salvaci nei Preferiti su PACOO • ${esc(displayHost)}</div>
+          <div style="padding-top:5px;">
+            ${opts.showTrustBadges ? `
+              <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;padding:5px 7px;font-size:8px;font-weight:800;color:#065F46;line-height:1.35;margin-bottom:4px;">
+                ✓ Prodotti reali oggi in negozio • ✓ Nessun pagamento online: paghi in cassa • ✓ Prezzi con timer
+              </div>
+            ` : `
+              <div style="text-align:center;font-size:9px;font-weight:700;color:#334155;line-height:1.3;margin-bottom:4px;">${tagline}</div>
+            `}
+            <div style="text-align:center;font-size:7.8px;font-weight:800;color:${theme.accent};">PACOO – Pensaci Tuuu! • ${esc(displayHost)}</div>
           </div>
         </div>
       `;
       return `
-        <div class="a4-page" style="background:#F4FAFF;padding:8mm;display:flex;flex-direction:column;">
-          <div style="text-align:center;font-size:9px;font-weight:900;color:#004B8D;text-transform:uppercase;letter-spacing:0.12em;margin-bottom:4mm;">
-            ✂️ FOGLIO A4 — RITAGLIA LUNGO LE LINEE TRATTEGGIATE (4 CARTOLINE FIDELIZZAZIONE DA BUSTA) ✂️
+        <div class="a4-page" style="background:${theme.softBg};padding:8mm;display:flex;flex-direction:column;">
+          <div style="text-align:center;font-size:9px;font-weight:900;color:${theme.dark};text-transform:uppercase;letter-spacing:0.12em;margin-bottom:4mm;">
+            ✂️ FOGLIO A4 — RITAGLIA LUNGO LE LINEE TRATTEGGIATE (4 CARTOLINE DA BUSTA ACQUISTO) ✂️
           </div>
           <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:5mm;">
             ${[0, 1, 2, 3].map(singleCard).join('')}
@@ -9156,152 +9423,309 @@ ${reviewNodes}
       `;
     }
 
+    // =========================================================================
+    // TEMPLATE 5: VETROFANIA "APERTI 24/7 NEL QUARTIERE"
+    // =========================================================================
     if (templateId === 'window') {
-      const qrSvg = renderQrCodeSvg(qrUrl, 240, '#003B73', '#FFFFFF');
-      const barSvg = renderCode128BarcodeSvg(barcodeText, 240, 52, '#003B73');
+      const qrSvg = renderQrCodeSvg(qrUrl, 232, theme.qrColor, '#FFFFFF');
+      const barSvg = renderCode128BarcodeSvg(barcodeText, 238, 48, theme.qrColor);
       return `
-        <div class="a4-page" style="background:linear-gradient(160deg,#002B54 0%,#004B8D 52%,#0077CC 100%);color:#FFFFFF;padding:14mm;display:flex;flex-direction:column;justify-content:space-between;">
-          <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1.5px solid rgba(255,255,255,0.22);padding-bottom:14px;">
+        <div class="a4-page" style="background:${theme.darkBg};color:#FFFFFF;padding:13mm;display:flex;flex-direction:column;justify-content:space-between;">
+          <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1.5px solid rgba(255,255,255,0.22);padding-bottom:13px;">
             <div style="display:flex;align-items:center;gap:12px;">
-              <div style="background:#FFFFFF;border-radius:16px;padding:6px 12px;display:flex;align-items:center;box-shadow:0 4px 12px rgba(0,0,0,0.18);">
-                ${logoTag(44)}
+              ${logoPill(42)}
+              <div>
+                <div style="font-size:11.5px;font-weight:900;color:#FFFFFF;">PACOO – Pensaci Tuuu!</div>
+                <div style="font-size:9.5px;font-weight:700;color:#BAE6FD;">Offerte nei negozi vicini a te</div>
               </div>
-              <div style="font-size:10.5px;font-weight:800;color:#BAE6FD;text-transform:uppercase;letter-spacing:0.12em;">Vetrina Digitale Partner</div>
             </div>
-            <div style="background:linear-gradient(135deg,#FFE600,#FACC15);color:#003B73;font-size:12px;font-weight:900;padding:8px 16px;border-radius:999px;text-transform:uppercase;letter-spacing:0.06em;">
+            <div style="background:linear-gradient(135deg,#FFE600,#FACC15);color:#0F172A;font-size:11.5px;font-weight:900;padding:8px 15px;border-radius:999px;text-transform:uppercase;letter-spacing:0.06em;">
               ⚡ APERTI 24/7 IN APP
             </div>
           </div>
 
-          <div style="text-align:center;margin:14px 0 8px;">
-            <div style="display:inline-block;background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.28);padding:5px 14px;border-radius:999px;font-size:11px;font-weight:800;color:#FFE600;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:12px;">
-              🏪 ${shopCategory} • ${shopName}
+          <div style="text-align:center;margin:10px 0 6px;">
+            <div style="display:inline-block;background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.28);padding:5px 14px;border-radius:999px;font-size:11px;font-weight:800;color:#FFE600;text-transform:uppercase;letter-spacing:0.07em;margin-bottom:10px;">
+              📍 Offerte Lampo nel tuo Quartiere • ${shopCity} • ${shopCategory}
             </div>
-            <div style="font-size:34px;font-weight:900;line-height:1.08;letter-spacing:-0.02em;margin-bottom:12px;">
-              ANCHE A NEGOZIO CHIUSO,<br/><span style="color:#FFE600;">LE NOSTRE PROMO CORRONO!</span>
+            <div style="font-size:33px;font-weight:900;line-height:1.08;letter-spacing:-0.02em;margin-bottom:10px;">
+              NEGOZIO CHIUSO?<br/><span style="color:#FFE600;">LE OFFERTE LAMPO CORRONO!</span>
             </div>
-            <div style="font-size:14.5px;line-height:1.5;color:#E0F2FE;max-width:520px;margin:0 auto;">
+            <div style="font-size:13.5px;line-height:1.45;color:#E0F2FE;max-width:530px;margin:0 auto;">
               ${tagline}
             </div>
           </div>
 
-          <div style="background:#FFFFFF;color:#003B73;border-radius:26px;padding:18px 22px;margin:10px auto;width:84%;text-align:center;box-shadow:0 18px 40px rgba(0,0,0,0.32);">
-            <div style="font-size:12px;font-weight:900;color:#0077CC;text-transform:uppercase;letter-spacing:0.12em;margin-bottom:8px;">
-              📷 INQUADRA CON LO SMARTPHONE E SALVACI SU PACOO
+          <div style="background:#FFFFFF;color:${theme.dark};border-radius:26px;padding:16px 20px;margin:8px auto;width:84%;text-align:center;box-shadow:0 18px 40px rgba(0,0,0,0.32);">
+            <div style="font-size:11.5px;font-weight:900;color:${theme.accent};text-transform:uppercase;letter-spacing:0.1em;margin-bottom:8px;">
+              📷 INQUADRA ORA • BLOCCA L'OFFERTA E PAGHI IN CASSA
             </div>
             <div style="display:flex;justify-content:center;">${qrSvg}</div>
-            <div style="margin-top:10px;padding-top:10px;border-top:1.5px dashed #BAE6FD;display:flex;justify-content:center;">${barSvg}</div>
-            <div style="margin-top:6px;font-size:10.5px;font-weight:800;color:#004B8D;">${esc(displayHost)}</div>
+            <div style="margin-top:9px;padding-top:9px;border-top:1.5px dashed ${theme.border};display:flex;justify-content:center;">${barSvg}</div>
+            <div style="margin-top:5px;font-size:10.5px;font-weight:800;color:${theme.dark};">${shopName} • ${esc(displayHost)}</div>
           </div>
 
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:8px;">
-            <div style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:10px;text-align:center;">
-              <div style="font-size:18px;">🔥</div>
-              <div style="font-size:11px;font-weight:900;margin-top:2px;">Offerte Lampo</div>
-              <div style="font-size:9.5px;color:#E0F2FE;">Sconti a tempo reale</div>
+          ${opts.showTrustBadges ? trustBadgesGrid(true, false) : `
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:6px;">
+              <div style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:10px;text-align:center;">
+                <div style="font-size:17px;">🔥</div>
+                <div style="font-size:11px;font-weight:900;margin-top:2px;">Offerte Lampo</div>
+                <div style="font-size:9.5px;color:#E0F2FE;">Sconti reali a tempo</div>
+              </div>
+              <div style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:10px;text-align:center;">
+                <div style="font-size:17px;">🛍️</div>
+                <div style="font-size:11px;font-weight:900;margin-top:2px;">Ritiri Qui</div>
+                <div style="font-size:9.5px;color:#E0F2FE;">Paghi diretto in cassa</div>
+              </div>
+              <div style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:10px;text-align:center;">
+                <div style="font-size:17px;">⏱️</div>
+                <div style="font-size:11px;font-weight:900;margin-top:2px;">Timer Verificato</div>
+                <div style="font-size:9.5px;color:#E0F2FE;">Prezzi reali oggi</div>
+              </div>
             </div>
-            <div style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:10px;text-align:center;">
-              <div style="font-size:18px;">❤️</div>
-              <div style="font-size:11px;font-weight:900;margin-top:2px;">Resta Aggiornato</div>
-              <div style="font-size:9.5px;color:#E0F2FE;">Salva tra i Preferiti</div>
-            </div>
-            <div style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:10px;text-align:center;">
-              <div style="font-size:18px;">🛍️</div>
-              <div style="font-size:11px;font-weight:900;margin-top:2px;">Ritira Qui</div>
-              <div style="font-size:9.5px;color:#E0F2FE;">0% commissioni online</div>
-            </div>
-          </div>
+          `}
 
-          <div style="border-top:1px solid rgba(255,255,255,0.2);padding-top:10px;margin-top:10px;display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#E0F2FE;font-weight:700;">
+          <div style="border-top:1px solid rgba(255,255,255,0.2);padding-top:9px;margin-top:8px;display:flex;justify-content:space-between;align-items:center;font-size:9.5px;color:#E0F2FE;font-weight:700;">
             <span>📍 ${shopName} — ${shopAddress}</span>
-            <span>info@pacoo.it • PACOO v${PACOO_SITE_VERSION}</span>
+            <span>PACOO – Pensaci Tuuu! • v${PACOO_SITE_VERSION}</span>
           </div>
         </div>
       `;
     }
 
-    // Default: 'poster' (Locandina Vetrina & Banco A4 Verticale — Hero Fidelizzazione)
-    const qrSvg = renderQrCodeSvg(qrUrl, 232, '#003B73', '#FFFFFF');
-    const barSvg = renderCode128BarcodeSvg(barcodeText, 240, 52, '#003B73');
+    // =========================================================================
+    // TEMPLATE 6: SCHEDA PASSAPAROLA RIVENDITORI & PROGRAMMA FONDATORI (B2B)
+    // =========================================================================
+    if (templateId === 'b2b_founders') {
+      const qrSvg = renderQrCodeSvg(qrUrl, 128, theme.qrColor, '#FFFFFF');
+      return `
+        <div class="a4-page" style="background:#FFFFFF;padding:11mm;display:flex;flex-direction:column;justify-content:space-between;color:#0F172A;">
+          <!-- Header B2B -->
+          <div style="background:${theme.heroBg};${theme.isLightHeader ? 'border:2px solid #0F172A;' : ''}border-radius:22px;padding:15px 19px;color:${theme.heroText};">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                ${logoPill(38)}
+                <div>
+                  <div style="font-size:11px;font-weight:900;color:${theme.heroText};">PACOO – Pensaci Tuuu!</div>
+                  <div style="font-size:9px;font-weight:700;color:${theme.heroSub};">Area Rivenditori • Offerte nei negozi vicini a te</div>
+                </div>
+              </div>
+              <div style="background:${theme.highlightBg};color:${theme.highlightText};padding:5px 12px;border-radius:999px;font-size:9.5px;font-weight:900;text-transform:uppercase;">
+                🏆 Fondatori: ${state.foundersSpotsLeft}/${state.foundersTotalSpots} posti
+              </div>
+            </div>
+            <div style="font-size:21px;font-weight:900;line-height:1.14;letter-spacing:-0.015em;margin-bottom:7px;">
+              Trasforma il fine serie e le taglie rimaste in incassi immediati in cassa – Zero commissioni sulle vendite.
+            </div>
+            <div style="font-size:10.5px;line-height:1.42;color:${theme.heroSub};">
+              Non regalare margine ai marketplace online: metti in offerta lampo i prodotti fermi a scaffale, attira i clienti del quartiere direttamente in negozio e riporta il prezzo al listino in automatico allo scadere del timer.
+            </div>
+          </div>
+
+          <!-- 3 Vantaggi Negozianti -->
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin:9px 0;">
+            <div style="background:${theme.softBg};border:1.5px solid ${theme.border};border-radius:14px;padding:10px;">
+              <div style="font-size:16px;margin-bottom:3px;">📦</div>
+              <div style="font-size:11px;font-weight:900;color:${theme.dark};">Svuota il Magazzino</div>
+              <div style="font-size:9.2px;color:#334155;line-height:1.35;margin-top:2px;">Ideale per ultimi numeri, fine serie, articoli ex-demo e cambi stagione.</div>
+            </div>
+            <div style="background:#ECFDF5;border:1.5px solid #A7F3D0;border-radius:14px;padding:10px;">
+              <div style="font-size:16px;margin-bottom:3px;">💶</div>
+              <div style="font-size:11px;font-weight:900;color:#065F46;">100% Incasso in Cassa</div>
+              <div style="font-size:9.2px;color:#064E3B;line-height:1.35;margin-top:2px;">Nessuna percentuale trattenuta sulle vendite, il cliente paga direttamente a te.</div>
+            </div>
+            <div style="background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:14px;padding:10px;">
+              <div style="font-size:16px;margin-bottom:3px;">⚡️</div>
+              <div style="font-size:11px;font-weight:900;color:#92400E;">10 Secondi con l'AI</div>
+              <div style="font-size:9.2px;color:#78350F;line-height:1.35;margin-top:2px;">Scatti una foto al prodotto o al cartellino e Pacoo compila la scheda al posto tuo.</div>
+            </div>
+          </div>
+
+          <!-- Banner Programma Fondatori -->
+          <div style="background:linear-gradient(135deg,#FEF3C7 0%,#FFEDD5 100%);border:2px solid #F59E0B;border-radius:16px;padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <div style="font-size:9.5px;font-weight:900;color:#B45309;text-transform:uppercase;letter-spacing:0.06em;">🏆 OFFERTA LANCIO RISERVATA AI PRIMI 100 NEGOZI</div>
+              <div style="font-size:14.5px;font-weight:900;color:#78350F;margin-top:2px;">12 Mesi Platinum Gratis + 19 €/mese bloccati a vita</div>
+              <div style="font-size:9.5px;color:#92400E;font-weight:700;margin-top:2px;">Restano solo ${state.foundersSpotsLeft} / ${state.foundersTotalSpots} posti Fondatore disponibili • Attivazione senza rischi</div>
+            </div>
+            <div style="background:#78350F;color:#FEF08A;border-radius:12px;padding:8px 12px;text-align:center;flex-shrink:0;">
+              <div style="font-size:15px;font-weight:900;line-height:1;">1 ANNO</div>
+              <div style="font-size:8.5px;font-weight:800;margin-top:2px;">GRATIS</div>
+            </div>
+          </div>
+
+          <!-- Confronto 3 Tier (FREE / GOLD / PLATINUM) -->
+          <div style="margin:9px 0;">
+            <div style="font-size:9.5px;font-weight:900;color:${theme.dark};text-transform:uppercase;letter-spacing:0.08em;margin-bottom:5px;">📋 Piani & Funzioni Disponibili (0% Commissioni su Tutti i Tier)</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+              <div style="border:1.5px solid #CBD5E1;border-radius:14px;padding:9px;background:#F8FAFC;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <span style="font-size:10px;font-weight:900;color:#334155;">● FREE</span>
+                  <span style="font-size:11px;font-weight:900;color:#0F172A;">0 €/mese</span>
+                </div>
+                <div style="font-size:8.8px;color:#475569;line-height:1.4;">
+                  ✓ Max 8 prodotti<br/>✓ 1 offerta lampo attiva<br/>✓ Mappa & Volantini A4 QR<br/>✓ 0% commissioni in cassa
+                </div>
+              </div>
+              <div style="border:1.5px solid #F59E0B;border-radius:14px;padding:9px;background:#FFFBEB;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <span style="font-size:10px;font-weight:900;color:#B45309;">◆ GOLD</span>
+                  <span style="font-size:11px;font-weight:900;color:#78350F;">29 €/mese</span>
+                </div>
+                <div style="font-size:8.8px;color:#78350F;line-height:1.4;">
+                  ✓ Max 25 prodotti<br/>✓ Max 5 offerte lampo<br/>✓ ✨ AI da Foto (10 sec)<br/>✓ Promo Inbox + Priorità cat.
+                </div>
+              </div>
+              <div style="border:2px solid #0077CC;border-radius:14px;padding:9px;background:#F0F9FF;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <span style="font-size:10px;font-weight:900;color:#0077CC;">★ PLATINUM</span>
+                  <span style="font-size:11px;font-weight:900;color:#003B73;">69 €/mese</span>
+                </div>
+                <div style="font-size:8.8px;color:#003B73;line-height:1.4;">
+                  ✓ 200 prodotti + Foto HD<br/>✓ Offerte lampo illimitate<br/>✓ #1 Home Evidenza + AI<br/>✓ Statistiche & Supporto &lt;2h
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sigillo Garanzia 60 Giorni -->
+          <div style="background:#ECFDF5;border:2px solid #10B981;border-radius:15px;padding:10px 13px;display:flex;align-items:center;gap:10px;">
+            <div style="font-size:24px;flex-shrink:0;">🛡️</div>
+            <div>
+              <div style="font-size:11px;font-weight:900;color:#065F46;">Garanzia Soddisfatto o Rimborsato 60 Giorni</div>
+              <div style="font-size:9px;color:#064E3B;line-height:1.35;margin-top:2px;">
+                Attiva Gold o Platinum senza rischi: se nei primi 60 giorni non ricevi almeno 10 visite o richieste di prenotazione dalla mappa di zona, ti rimborsiamo il 100% dell'abbonamento con un clic.
+              </div>
+            </div>
+          </div>
+
+          <!-- Footer QR + Demo Backoffice + Passaparola -->
+          <div style="margin-top:9px;background:${theme.softBg};border:2px solid ${theme.accent};border-radius:18px;padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:14px;">
+            <div style="flex:1;space-y:4px;">
+              <div style="display:inline-block;background:${theme.accent};color:#FFFFFF;font-size:8.5px;font-weight:900;padding:3px 9px;border-radius:999px;text-transform:uppercase;margin-bottom:5px;">
+                🧪 Demo Backoffice 1-Clic • Senza Registrazione
+              </div>
+              <div style="font-size:13.5px;font-weight:900;color:${theme.dark};line-height:1.2;">
+                Inquadra il QR e prova subito la Demo del Pannello Rivenditore!
+              </div>
+              <div style="font-size:9.5px;color:#334155;line-height:1.4;margin-top:4px;">
+                Consigliato dal tuo collega di zona: <strong>${shopName}</strong> (${shopCity}).<br/>
+                Codice Passaparola (+30 giorni Gold/Platinum extra): <strong style="font-family:monospace;color:${theme.accent};background:#FFFFFF;padding:1px 6px;border-radius:6px;border:1px solid ${theme.border};">${refCode}</strong>
+              </div>
+              <div style="font-size:8.8px;font-weight:800;color:${theme.accent};margin-top:5px;">🔗 ${esc(displayHost)} • info@pacoo.it</div>
+            </div>
+            <div style="background:#FFFFFF;border:1.5px solid ${theme.border};border-radius:14px;padding:6px;text-align:center;flex-shrink:0;">
+              ${qrSvg}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // TEMPLATE 1 (DEFAULT): LOCANDINA VETRINA "OFFERTE LAMPO NEL QUARTIERE"
+    // =========================================================================
+    const showLiveStrip = opts.showLiveOffers && activeFlashOffers.length > 0;
+    const qrSvg = renderQrCodeSvg(qrUrl, showLiveStrip ? 186 : 226, theme.qrColor, '#FFFFFF');
+    const barSvg = renderCode128BarcodeSvg(barcodeText, 224, 44, theme.qrColor);
+
+    const liveOffersStripHtml = showLiveStrip ? `
+      <div style="margin:9px 0 6px;background:${theme.softBg};border:1.5px solid ${theme.border};border-radius:18px;padding:10px 12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
+          <span style="font-size:9.5px;font-weight:900;color:${theme.dark};text-transform:uppercase;letter-spacing:0.08em;">⚡ Offerte Lampo Attive Oggi da ${shopName}</span>
+          <span style="font-size:8.5px;font-weight:800;color:${theme.coral};">Fine serie • Fino ad esaurimento</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(${Math.min(3, activeFlashOffers.length)}, 1fr);gap:8px;">
+          ${activeFlashOffers.slice(0, 3).map(p => {
+            const disc = effectiveDiscount(p);
+            return `
+              <div style="background:#FFFFFF;border:1.5px solid ${theme.border};border-radius:12px;padding:8px 9px;display:flex;flex-direction:column;justify-content:space-between;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:3px;">
+                  <span style="background:${theme.coral};color:#FFFFFF;font-size:8px;font-weight:900;padding:2px 6px;border-radius:999px;">-${disc}%</span>
+                  <span style="font-size:7.5px;font-weight:800;color:${theme.accent};">⏱️ ${p.offerExpiresAt ? formatCountdown(p.offerExpiresAt) : 'Oggi'}</span>
+                </div>
+                <div style="font-size:10.5px;font-weight:900;color:${theme.dark};line-height:1.2;margin-bottom:4px;max-height:26px;overflow:hidden;">${esc(p.name)}</div>
+                <div style="display:flex;align-items:baseline;gap:5px;">
+                  <span style="font-size:15px;font-weight:900;color:${theme.coral};">${formatPriceIt(p.offerPrice, merchant.country)}</span>
+                  <span style="font-size:9.5px;font-weight:700;color:#94A3B8;text-decoration:line-through;">${formatPriceIt(p.initialPrice, merchant.country)}</span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : '';
+
     return `
-      <div class="a4-page" style="background:#FFFFFF;padding:12mm;display:flex;flex-direction:column;justify-content:space-between;color:#003B73;">
-        <!-- Top Hero Header -->
-        <div style="background:linear-gradient(135deg,#00C4FF 0%,#0077CC 55%,#003B73 100%);border-radius:24px;padding:18px 22px;color:#FFFFFF;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-            <div style="background:#FFFFFF;border-radius:16px;padding:6px 12px;display:flex;align-items:center;box-shadow:0 4px 12px rgba(0,59,115,0.18);">
-              ${logoTag(44)}
+      <div class="a4-page" style="background:#FFFFFF;padding:11mm;display:flex;flex-direction:column;justify-content:space-between;color:${theme.dark};">
+        <!-- Top Hero Header 2026 -->
+        <div style="background:${theme.heroBg};${theme.isLightHeader ? 'border:2.5px solid #0F172A;' : ''}border-radius:24px;padding:16px 20px;color:${theme.heroText};">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              ${logoPill(40)}
+              <div>
+                <div style="font-size:11.5px;font-weight:900;color:${theme.heroText};">PACOO – Pensaci Tuuu!</div>
+                <div style="font-size:9.2px;font-weight:700;color:${theme.heroSub};">Offerte nei negozi vicini a te</div>
+              </div>
             </div>
-            <div style="background:#FFE600;color:#003B73;padding:6px 14px;border-radius:999px;font-size:10.5px;font-weight:900;text-transform:uppercase;letter-spacing:0.06em;">
-              ⭐ Negozio Partner Ufficiale
+            <div style="background:${theme.highlightBg};color:${theme.highlightText};padding:6px 13px;border-radius:999px;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.05em;">
+              📍 Quartiere • ${shopCity}
             </div>
           </div>
-          <div style="font-size:31px;font-weight:900;line-height:1.08;letter-spacing:-0.02em;margin-bottom:8px;">
-            RESTA CONNESSO ALLE NOSTRE<br/><span style="color:#FFE600;">OFFERTE LAMPO IN NEGOZIO!</span>
+          <div style="font-size:30px;font-weight:900;line-height:1.06;letter-spacing:-0.02em;margin-bottom:7px;">
+            OFFERTE LAMPO NEL TUO QUARTIERE:<br/><span style="color:${theme.isLightHeader ? '#0F172A' : '#FFE600'};text-decoration:${theme.isLightHeader ? 'underline' : 'none'};">BLOCCA ORA, PAGHI IN CASSA!</span>
           </div>
-          <div style="font-size:13.5px;line-height:1.45;opacity:0.96;">
-            Non perdere le prossime promozioni di <strong>${shopName}</strong>: ${tagline}
+          <div style="font-size:12.5px;line-height:1.42;color:${theme.heroSub};">
+            Scopri fine serie e occasioni reali di <strong style="color:${theme.heroText};">${shopName}</strong>: ${tagline}
           </div>
         </div>
 
         <!-- Shop Identity Strip -->
-        <div style="margin:12px 0 8px;background:#F4FAFF;border:1.5px solid #BAE6FD;border-radius:18px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div style="margin:10px 0 6px;background:${theme.softBg};border:1.5px solid ${theme.border};border-radius:16px;padding:10px 15px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
           <div>
-            <div style="font-size:10px;font-weight:800;color:#0077CC;text-transform:uppercase;letter-spacing:0.08em;">Vetrina Ufficiale su PACOO • ${shopCategory}</div>
-            <div style="font-size:20px;font-weight:900;color:#003B73;margin-top:2px;">${shopName}</div>
-            <div style="font-size:11.5px;color:#475569;font-weight:600;">📍 ${shopAddress}</div>
+            <div style="font-size:9.5px;font-weight:800;color:${theme.accent};text-transform:uppercase;letter-spacing:0.08em;">Vetrina Ufficiale PACOO • ${shopCategory} • ${esc(shopPlan.badgeLabel)}</div>
+            <div style="font-size:19px;font-weight:900;color:${theme.dark};margin-top:1px;">${shopName}</div>
+            <div style="font-size:11px;color:#475569;font-weight:600;">📍 ${shopAddress}</div>
           </div>
-          <div style="background:#FEF9C3;border:1.5px solid #FACC15;color:#003B73;border-radius:14px;padding:8px 12px;text-align:center;flex-shrink:0;">
-            <div style="font-size:16px;font-weight:900;line-height:1;">GRATIS</div>
-            <div style="font-size:9px;font-weight:800;margin-top:2px;">per i Clienti</div>
+          <div style="background:${theme.highlightBg};border:1.5px solid ${theme.border};color:${theme.highlightText};border-radius:14px;padding:7px 12px;text-align:center;flex-shrink:0;">
+            <div style="font-size:15px;font-weight:900;line-height:1;">0 € ONLINE</div>
+            <div style="font-size:8.5px;font-weight:800;margin-top:2px;">Paghi in Cassa</div>
           </div>
         </div>
+
+        ${liveOffersStripHtml}
 
         <!-- Central QR Code + Linear Barcode Focus Box -->
-        <div style="background:linear-gradient(180deg,#E0F2FE 0%,#FFFFFF 100%);border:3px solid #0077CC;border-radius:26px;padding:18px 20px;text-align:center;box-shadow:0 12px 30px rgba(0,119,204,0.14);">
-          <div style="display:inline-block;background:#0077CC;color:#FFFFFF;font-size:11px;font-weight:900;padding:5px 16px;border-radius:999px;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:10px;">
+        <div style="background:linear-gradient(180deg,${theme.softBg} 0%,#FFFFFF 100%);border:3px solid ${theme.accent};border-radius:24px;padding:14px 18px;text-align:center;box-shadow:0 10px 26px rgba(15,23,42,0.08);">
+          <div style="display:inline-block;background:${theme.accent};color:#FFFFFF;font-size:10.5px;font-weight:900;padding:4px 15px;border-radius:999px;text-transform:uppercase;letter-spacing:0.09em;margin-bottom:8px;">
             📱 INQUADRA IL QR CODE CON LA FOTOCAMERA
           </div>
-          <div style="display:flex;justify-content:center;align-items:center;background:#FFFFFF;border-radius:18px;padding:8px;width:fit-content;margin:0 auto;border:1.5px solid #BAE6FD;">
+          <div style="display:flex;justify-content:center;align-items:center;background:#FFFFFF;border-radius:16px;padding:7px;width:fit-content;margin:0 auto;border:1.5px solid ${theme.border};">
             ${qrSvg}
           </div>
-          <div style="margin-top:10px;padding-top:10px;border-top:1.5px dashed #7DD3FC;">
-            <div style="font-size:9.5px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:4px;">Codice a Barre Identificativo Negozio PACOO</div>
+          <div style="margin-top:8px;padding-top:8px;border-top:1.5px dashed ${theme.border};">
+            <div style="font-size:9px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:3px;">Codice a Barre Identificativo Negozio PACOO</div>
             <div style="display:flex;justify-content:center;">${barSvg}</div>
           </div>
-          <div style="margin-top:6px;font-size:11px;font-weight:800;color:#0077CC;">🔗 ${esc(displayHost)}</div>
+          <div style="margin-top:5px;font-size:10.5px;font-weight:800;color:${theme.accent};">🔗 ${esc(displayHost)}</div>
         </div>
 
-        <!-- 3 Loyalty Benefits -->
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:12px;">
-          <div style="background:#FEF9C3;border:1.5px solid #FDE047;border-radius:16px;padding:11px;">
-            <div style="font-size:18px;margin-bottom:3px;">⚡</div>
-            <div style="font-size:11.5px;font-weight:900;color:#003B73;">Promo in Anteprima</div>
-            <div style="font-size:9.5px;color:#334155;line-height:1.35;margin-top:2px;">Scopri subito le offerte a tempo e i ribassi del giorno.</div>
-          </div>
-          <div style="background:#E0F2FE;border:1.5px solid #7DD3FC;border-radius:16px;padding:11px;">
-            <div style="font-size:18px;margin-bottom:3px;">❤️</div>
-            <div style="font-size:11.5px;font-weight:900;color:#003B73;">Salva nei Preferiti</div>
-            <div style="font-size:9.5px;color:#004B8D;line-height:1.35;margin-top:2px;">Tieni d'occhio le novità future del nostro negozio.</div>
-          </div>
-          <div style="background:#ECFDF5;border:1.5px solid #A7F3D0;border-radius:16px;padding:11px;">
-            <div style="font-size:18px;margin-bottom:3px;">🛍️</div>
-            <div style="font-size:11.5px;font-weight:900;color:#065F46;">Shopping Reale</div>
-            <div style="font-size:9.5px;color:#064E3B;line-height:1.35;margin-top:2px;">Prenoti, tocchi con mano e acquisti qui con 0% commissioni.</div>
-          </div>
-        </div>
+        <!-- 3 Client Trust Micro-Badges (Fiducia Immediata) -->
+        ${opts.showTrustBadges ? `<div style="margin-top:10px;">${trustBadgesGrid(false, false)}</div>` : ''}
 
         <!-- Footer -->
-        <div style="margin-top:12px;padding-top:9px;border-top:1.5px solid #BAE6FD;display:flex;justify-content:space-between;align-items:center;font-size:9.5px;color:#475569;font-weight:700;">
-          <span>PACOO – Pensaci Tuuu! • info@pacoo.it</span>
+        <div style="margin-top:10px;padding-top:8px;border-top:1.5px solid ${theme.border};display:flex;justify-content:space-between;align-items:center;font-size:9px;color:#475569;font-weight:700;">
+          <span>PACOO – Pensaci Tuuu! • Offerte nei negozi vicini a te • info@pacoo.it</span>
           <span>Materiale Ufficiale In-Store • v${PACOO_SITE_VERSION}</span>
         </div>
       </div>
     `;
   }
 
-  function buildStandalonePrintableA4Html(merchant, templateIds = ['poster'], customTagline = '') {
-    const pagesHtml = templateIds.map(tid => renderA4MerchSheetHtml(merchant, tid, customTagline)).join('\n');
-    const safeTitle = esc(`PACOO Merch A4 - ${merchant.name || 'Negozio'}`);
+  function buildStandalonePrintableA4Html(merchant, templateIds = ['poster'], customTagline = '', options = null) {
+    const opts = options || getMerchantMerchOptions();
+    const pagesHtml = templateIds.map(tid => renderA4MerchSheetHtml(merchant, tid, customTagline, opts)).join('\n');
+    const safeTitle = esc(`PACOO Merch A4 2026 - ${merchant.name || 'Negozio'}`);
     return `<!DOCTYPE html>
 <html lang="it">
 <head>
@@ -9349,33 +9773,41 @@ ${pagesHtml}
 
   function renderMerchantMerchA4(merchant) {
     const activeTpl = MERCH_A4_TEMPLATES.some(t => t.id === state.merchTemplate) ? state.merchTemplate : 'poster';
+    const opts = getMerchantMerchOptions();
     const qrUrl = buildShopMerchQrUrl(merchant);
     const barcodeText = buildShopMerchBarcodeText(merchant);
     const isCustomUrl = isCustomMerchQrConfigured();
-    const sheetHtml = renderA4MerchSheetHtml(merchant, activeTpl, state.merchTagline);
+    const activeOffersCount = productsForShop(merchant.id).filter(p => !isProductSoldOut(p) && p.isOfferActive && p.offerPrice).length;
+    const sheetHtml = renderA4MerchSheetHtml(merchant, activeTpl, state.merchTagline, opts);
+    const activeTplMeta = MERCH_A4_TEMPLATES.find(t => t.id === activeTpl) || MERCH_A4_TEMPLATES[0];
 
     return `
-      <div class="space-y-4">
-        <!-- Hero Banner -->
-        <section class="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#00C4FF] via-[#0077CC] to-[#003B73] text-white p-5 sm:p-6 shadow-lg">
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div class="space-y-2 max-w-2xl">
-              <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-yellow-300 text-[#003B73] text-[11px] font-extrabold uppercase tracking-wider shadow-xs">
-                🖨️ Kit Merchandising A4 da Stampare & Tenere in Negozio
+      <div id="merchant-merch-studio" class="space-y-4">
+        <!-- Redesigned 2026 Hero Banner -->
+        <section class="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#003B73] via-[#0077CC] to-[#00B4F0] text-white p-5 sm:p-6 shadow-lg">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="space-y-2.5 max-w-2xl">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-yellow-300 text-[#003B73] text-[11px] font-extrabold uppercase tracking-wider shadow-xs">
+                  🖨️ Studio Merch A4 2026 • Svuota-Magazzino & Quartiere
+                </span>
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-400/20 border border-emerald-300/40 text-emerald-100 text-[10px] font-extrabold">
+                  ✓ Incluso in FREE, GOLD & PLATINUM
+                </span>
               </div>
               <h2 class="font-display font-extrabold text-2xl sm:text-3xl leading-tight">
-                Fidelizza i tuoi clienti in negozio con i materiali PACOO pronti in A4!
+                Porta i clienti del quartiere in cassa con i nuovi materiali A4 PACOO!
               </h2>
               <p class="text-xs sm:text-sm text-sky-50/95 leading-relaxed">
-                Stampa locandine da vetrina, cavalletti da cassa, flyer da busta acquisto e vetrofanie 24/7 già personalizzati per <strong>${esc(merchant.name)}</strong>, completi di <strong>QR Code scansionabile</strong> e <strong>codice a barre</strong> verso l'app PACOO per tenere sempre d'occhio le tue offerte future.
+                Stampa in 1 clic <strong>6 formati A4 aggiornati</strong> per <strong>${esc(merchant.name)}</strong>: locandine con le tue <strong>offerte lampo attive</strong>, <strong>6 cartellini svuota-magazzino</strong> da scaffale, cavalletti da cassa, cartoline da busta, vetrofanie 24/7 e la <strong>scheda Passaparola Fondatori</strong> — tutti con logo adattivo, QR Code, codice a barre e i <strong>3 badge di fiducia immediata</strong>.
               </p>
             </div>
-            <div class="shrink-0 flex flex-col gap-2">
+            <div class="shrink-0 flex flex-col gap-2 min-w-[220px]">
               <button type="button" onclick="printMerchantMerchA4('current')" class="min-h-[48px] px-5 py-3 rounded-2xl bg-yellow-300 text-[#003B73] font-display font-extrabold text-xs sm:text-sm shadow-lg active:scale-95 transition flex items-center justify-center gap-2">
                 <span>🖨️</span><span>Stampa / Salva PDF A4</span>
               </button>
               <button type="button" onclick="printMerchantMerchA4('all')" class="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/15 border border-white/35 text-white font-display font-extrabold text-xs active:scale-95 transition flex items-center justify-center gap-1.5">
-                <span>📚</span><span>Stampa Kit Completo (4 Fogli A4)</span>
+                <span>📚</span><span>Stampa Kit Completo (6 Fogli A4)</span>
               </button>
             </div>
           </div>
@@ -9385,8 +9817,8 @@ ${pagesHtml}
         <section class="bg-white rounded-[26px] border border-sky-200 p-4 sm:p-5 shadow-xs space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="font-display font-extrabold text-sm sm:text-base text-slate-900">🔗 Indirizzo QR Code App & Codice a Barre del Negozio</h3>
-              <p class="text-xs text-slate-500">Ogni stampa include il QR Code verso l'app PACOO e il codice a barre identificativo <strong>${esc(barcodeText)}</strong>.</p>
+              <h3 class="font-display font-extrabold text-sm sm:text-base text-slate-900">🔗 QR Code Vetrina & Codice a Barre del Negozio</h3>
+              <p class="text-xs text-slate-500">Ogni stampa integra il QR verso <strong>${esc(merchant.name)}</strong>, il codice a barre <strong>${esc(barcodeText)}</strong> e <strong>${activeOffersCount} offerte lampo attive</strong>.</p>
             </div>
             <span class="px-3 py-1 rounded-full text-[11px] font-extrabold ${isCustomUrl ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
               ${isCustomUrl ? '✓ URL App Ufficiale Attivo' : '⏳ URL Predefinito (aggiornabile dallo Staff)'}
@@ -9394,25 +9826,26 @@ ${pagesHtml}
           </div>
           <div class="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div class="min-w-0">
-              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Link codificato nel QR Code di ${esc(merchant.name)}</div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Link codificato nel QR Code</div>
               <div class="font-mono text-xs font-bold text-[#0077CC] break-all mt-0.5">${esc(qrUrl)}</div>
             </div>
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex items-center gap-2 shrink-0 flex-wrap">
               <button type="button" onclick="copyMerchantMerchQrUrl()" class="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-indigo-200 text-[#0077CC] text-xs font-extrabold active:scale-95 transition">📋 Copia Link QR</button>
               <button type="button" onclick="downloadMerchantMerchA4Html()" class="min-h-[40px] px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-[#0077CC] text-xs font-extrabold active:scale-95 transition">⬇️ Scarica A4</button>
             </div>
           </div>
         </section>
 
-        <!-- Template Selector + Custom Loyalty Tagline -->
+        <!-- Studio Configurator: 6 Templates + 3 Print Themes + Live Toggles + Tagline -->
         <section class="bg-white rounded-[26px] border border-slate-200 p-4 sm:p-5 space-y-4">
+          <!-- 1. Template Selector (6 formats) -->
           <div class="space-y-2">
-            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500">1. Scegli il formato A4 da stampare</div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500">1. Scegli il formato A4 da stampare (6 modelli 2026)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               ${MERCH_A4_TEMPLATES.map(tpl => {
                 const selected = tpl.id === activeTpl;
                 return `
-                  <button type="button" onclick="setMerchantMerchTemplate('${tpl.id}')" class="text-left p-3.5 rounded-2xl border-2 transition min-h-[84px] flex flex-col justify-between ${selected ? 'border-[#0077CC] bg-indigo-50/70 shadow-sm' : 'border-slate-200 bg-slate-50/60 hover:border-indigo-200'}">
+                  <button type="button" onclick="setMerchantMerchTemplate('${tpl.id}')" class="text-left p-3.5 rounded-2xl border-2 transition min-h-[86px] flex flex-col justify-between ${selected ? 'border-[#0077CC] bg-sky-50/80 shadow-sm' : 'border-slate-200 bg-slate-50/60 hover:border-sky-200'}">
                     <div class="flex items-center justify-between gap-1.5">
                       <span class="text-xl">${tpl.icon}</span>
                       <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${selected ? 'bg-[#0077CC] text-white' : 'bg-white border border-slate-200 text-slate-600'}">${esc(tpl.badge)}</span>
@@ -9427,15 +9860,54 @@ ${pagesHtml}
             </div>
           </div>
 
-          <div class="space-y-2 pt-2 border-t border-slate-100">
-            <label for="merch-tagline-input" class="block text-xs font-extrabold uppercase tracking-wider text-slate-500">2. Frase fidelizzante sulle tue promo future (personalizzabile)</label>
+          <!-- 2. Print Theme + Dynamic Content Toggles -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
+            <div class="space-y-2">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500">2. Stile grafico di stampa</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                ${Object.values(MERCH_PRINT_THEMES).map(th => {
+                  const active = th.id === opts.themeId;
+                  return `
+                    <button type="button" onclick="setMerchantMerchTheme('${th.id}')" class="min-h-[54px] px-3 py-2 rounded-2xl border-2 text-left transition ${active ? 'border-[#0077CC] bg-sky-50 shadow-xs' : 'border-slate-200 bg-slate-50 hover:border-slate-300'}">
+                      <div class="text-xs font-extrabold text-slate-900">${th.label}</div>
+                      <div class="text-[10px] text-slate-500 leading-tight mt-0.5">${th.desc}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500">3. Elementi ad alta conversione sul foglio</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" onclick="toggleMerchantMerchOption('trust')" class="min-h-[54px] px-3 py-2 rounded-2xl border-2 text-left flex items-center justify-between gap-2 transition ${opts.showTrustBadges ? 'border-emerald-400 bg-emerald-50/80' : 'border-slate-200 bg-slate-50'}">
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold ${opts.showTrustBadges ? 'text-emerald-900' : 'text-slate-700'}">✓ 3 Badge Fiducia Cliente</div>
+                    <div class="text-[10px] text-slate-500 leading-tight">Paghi in cassa • Timer • Reali</div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${opts.showTrustBadges ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}">${opts.showTrustBadges ? 'ON' : 'OFF'}</span>
+                </button>
+                <button type="button" onclick="toggleMerchantMerchOption('offers')" class="min-h-[54px] px-3 py-2 rounded-2xl border-2 text-left flex items-center justify-between gap-2 transition ${opts.showLiveOffers ? 'border-orange-400 bg-orange-50/80' : 'border-slate-200 bg-slate-50'}">
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold ${opts.showLiveOffers ? 'text-orange-900' : 'text-slate-700'}">⚡ Offerte Lampo Dal Vivo</div>
+                    <div class="text-[10px] text-slate-500 leading-tight">${activeOffersCount > 0 ? `${activeOffersCount} promo attive pronte` : 'Attiva promo in catalogo'}</div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${opts.showLiveOffers ? 'bg-orange-500 text-white' : 'bg-slate-200 text-slate-600'}">${opts.showLiveOffers ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Custom Loyalty & Warehouse-Clearing Tagline -->
+          <div class="space-y-2 pt-3 border-t border-slate-100">
+            <label for="merch-tagline-input" class="block text-xs font-extrabold uppercase tracking-wider text-slate-500">4. Frase personalizzata sul volantino / locandina</label>
             <div class="flex flex-col sm:flex-row gap-2">
-              <input id="merch-tagline-input" type="text" maxlength="140" value="${esc(state.merchTagline || MERCH_TAGLINE_PRESETS[0])}" placeholder="Es. Offerte lampo esclusive ogni settimana: seguici su PACOO!" class="flex-1 px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-[#0077CC]" />
+              <input id="merch-tagline-input" type="text" maxlength="140" value="${esc(state.merchTagline || MERCH_TAGLINE_PRESETS[0])}" placeholder="Es. Offerte lampo reali nel tuo quartiere: blocchi in app e paghi in cassa!" class="flex-1 px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-[#0077CC]" />
               <button type="button" onclick="applyMerchantMerchTagline()" class="min-h-[44px] px-4 py-2.5 rounded-2xl grad-primary text-white font-display font-extrabold text-xs shadow-sm active:scale-95 transition shrink-0">✓ Aggiorna Anteprima</button>
             </div>
             <div class="flex flex-wrap gap-1.5">
               ${MERCH_TAGLINE_PRESETS.map((preset, idx) => `
-                <button type="button" onclick="useMerchantMerchPreset(${idx})" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-indigo-50 text-[10px] font-bold text-slate-600 hover:text-[#0077CC] transition">✨ Idea #${idx + 1}</button>
+                <button type="button" onclick="useMerchantMerchPreset(${idx})" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-sky-50 border border-slate-200 text-[10px] font-bold text-slate-600 hover:text-[#0077CC] transition">✨ Frase #${idx + 1}</button>
               `).join('')}
             </div>
           </div>
@@ -9445,31 +9917,43 @@ ${pagesHtml}
         <section class="bg-slate-200/80 rounded-[28px] border border-slate-300 p-4 sm:p-6 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="font-display font-extrabold text-sm sm:text-base text-slate-900">👁️ Anteprima Reale Foglio A4 (210 × 297 mm)</h3>
-              <p class="text-[11px] text-slate-600">Pronto per stampa a colori su carta A4 (consigliata 120–250 g/m²) o plastificazione da banco/vetrina.</p>
+              <h3 class="font-display font-extrabold text-sm sm:text-base text-slate-900">👁️ Anteprima Reale A4: ${esc(activeTplMeta.title)} (210 × 297 mm)</h3>
+              <p class="text-[11px] text-slate-600">Pronto per stampa a colori o B/N su carta A4 (120–250 g/m²), plastificazione o ritaglio cartellini.</p>
             </div>
             <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="toggleMerchantMerchPreviewFit()" class="min-h-[44px] px-3.5 py-2 rounded-2xl bg-white border border-slate-300 text-slate-700 font-bold text-xs shadow-xs active:scale-95 transition">
+                ${state.merchPreviewFit ? '🔍 Zoom 100% Reale' : '📐 Adatta allo Schermo'}
+              </button>
               <button type="button" onclick="printMerchantMerchA4('current')" class="min-h-[44px] px-4 py-2 rounded-2xl grad-primary text-white font-display font-extrabold text-xs shadow-md active:scale-95 transition">
-                🖨️ Stampa Questo Foglio A4
+                🖨️ Stampa Questo A4
               </button>
               <button type="button" onclick="printMerchantMerchA4('all')" class="min-h-[44px] px-4 py-2 rounded-2xl bg-slate-900 text-white font-display font-extrabold text-xs shadow-md active:scale-95 transition">
-                📚 Stampa Tutti e 4 (Kit A4)
+                📚 Kit Completo (6 A4)
               </button>
             </div>
           </div>
 
           <div class="w-full overflow-x-auto pb-2 flex justify-center">
-            <div class="bg-white shadow-2xl border border-slate-300 rounded-md overflow-hidden" style="width:794px;min-width:794px;min-height:1123px;transform-origin:top center;">
+            <div class="bg-white shadow-2xl border border-slate-300 rounded-md overflow-hidden" style="${state.merchPreviewFit ? 'width:100%;max-width:794px;' : 'width:794px;min-width:794px;'}">
               <style>
+                #pacoo-merch-preview-wrap { width: 794px; height: 1123px; transform-origin: top left; }
                 #pacoo-merch-preview-wrap .a4-page { width: 794px; height: 1123px; box-sizing: border-box; overflow: hidden; }
                 #pacoo-merch-preview-wrap .a4-tent-half { height: 498px; display: flex; flex-direction: column; justify-content: space-between; padding: 8px 4px; }
+                ${state.merchPreviewFit ? `
+                  #pacoo-merch-scale-shell { position: relative; width: 100%; aspect-ratio: 794 / 1123; overflow: hidden; }
+                  @media (max-width: 840px) {
+                    #pacoo-merch-preview-wrap { transform: scale(var(--pacoo-a4-scale, 0.44)); }
+                  }
+                ` : ''}
               </style>
-              <div id="pacoo-merch-preview-wrap">
-                ${sheetHtml}
+              <div id="pacoo-merch-scale-shell">
+                <div id="pacoo-merch-preview-wrap">
+                  ${sheetHtml}
+                </div>
               </div>
             </div>
           </div>
-          <p class="text-center text-[11px] text-slate-500 font-semibold">💡 Su smartphone scorri orizzontalmente per ispezionare l'intero foglio A4, oppure premi <strong>Stampa / Salva PDF A4</strong> per esportarlo pronto in scala reale 1:1.</p>
+          <p class="text-center text-[11px] text-slate-500 font-semibold">💡 Premi <strong>Stampa / Salva PDF A4</strong> per generare il file in scala reale 1:1 (210 × 297 mm) pronto per stampante o copisteria.</p>
         </section>
       </div>
     `;
@@ -9497,7 +9981,8 @@ ${pagesHtml}
     const refBonusDays = referralBonusDaysRemaining(merchant);
     const activeReferralCouponsCount = (state.referralCoupons || []).filter(c => c.ownerShopId === merchant.id && c.status === 'active').length;
     const isPlansActive = state.merchantTab === 'plans' || state.merchantTab === 'tier_activate';
-    const isWideTab = isPlansActive || state.merchantTab === 'referral' || state.merchantTab === 'merch';
+    const isDemoMode = Boolean(state.isMerchantDemo && merchant.id === DEMO_MERCHANT_SHOP_ID);
+    const isWideTab = isPlansActive || state.merchantTab === 'referral' || state.merchantTab === 'merch' || (isDemoMode && state.demoTierGuideExpanded);
 
     const activeRestrLabels = [];
     if (r.suspended) activeRestrLabels.push('Account sospeso (vetrina oscurata)');
@@ -9510,11 +9995,69 @@ ${pagesHtml}
       ? `🎟️ ${plan.name} Bonus (${refBonusDays}gg)`
       : (platTrialActive ? `🏆 PLATINUM Prova (${platTrialDays}gg)` : (goldTrialActive ? `🎁 GOLD Prova (${goldTrialDays}gg)` : plan.name));
 
+    const demoSandboxBanner = isDemoMode ? `
+      <section id="merchant-demo-sandbox-banner" class="rounded-[26px] bg-gradient-to-r from-amber-50 via-orange-50 to-sky-50 border-2 border-amber-400 shadow-md p-4 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                <span>🧪</span><span>Modalità Demo Backoffice • Zero Impegno</span>
+              </span>
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-extrabold">
+                Tier simulato: ${esc(plan.name)} (${plan.monthly === 0 ? '0 €' : `${plan.monthly} €/mese`})
+              </span>
+            </div>
+            <h2 class="font-display font-extrabold text-sm sm:text-base text-slate-900 leading-snug">
+              Stai provando il Backoffice Rivenditori PACOO — scopri cosa include ogni tier
+            </h2>
+            <p class="text-[11px] text-slate-600 leading-relaxed">
+              Cambia tier qui sotto per testare dal vivo limiti di catalogo, offerte lampo e strumenti inclusi in <strong>FREE</strong>, <strong>GOLD</strong> e <strong>PLATINUM</strong>: nessuna modifica è pubblica.
+            </p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+            <button type="button" onclick="convertMerchantDemoToRegister()" class="min-h-[40px] px-3.5 py-2 rounded-xl grad-primary text-white font-display font-extrabold text-xs shadow-sm active:scale-95 transition">
+              🚀 Registra il tuo Negozio
+            </button>
+            <button type="button" onclick="exitMerchantDemo()" class="min-h-[40px] px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold text-xs active:scale-95 transition">
+              ✕ Esci Demo
+            </button>
+          </div>
+        </div>
+
+        <!-- Selettore rapido + Guida Funzioni per Tier (FREE / GOLD / PLATINUM) -->
+        <div class="pt-2.5 border-t border-amber-200/80 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-extrabold text-amber-900 uppercase tracking-wider">Simula Tier:</span>
+              <button type="button" onclick="setMerchantDemoTier('free')" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition ${merchant.planId === 'free' ? 'bg-slate-800 text-white border-slate-800 shadow-xs' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}">● FREE (0 €)</button>
+              <button type="button" onclick="setMerchantDemoTier('gold')" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition ${merchant.planId === 'gold' ? 'bg-amber-500 text-white border-amber-500 shadow-xs' : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-50'}">◆ GOLD (29 €/m)</button>
+              <button type="button" onclick="setMerchantDemoTier('platinum')" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition ${merchant.planId === 'platinum' ? 'bg-[#0077CC] text-white border-[#0077CC] shadow-xs' : 'bg-white text-[#003B73] border-sky-300 hover:bg-sky-50'}">★ PLATINUM (69 €/m)</button>
+            </div>
+            <button type="button" onclick="toggleMerchantDemoTierGuide()" class="px-2.5 py-1 rounded-full bg-white/90 border border-amber-300 text-[10px] font-extrabold text-amber-900 active:scale-95 transition">
+              ${state.demoTierGuideExpanded ? '▲ Nascondi dettagli tier' : '▼ Mostra funzioni per tier'}
+            </button>
+          </div>
+          ${state.demoTierGuideExpanded ? renderDemoTierFunctionsGuide(merchant.planId, true) : ''}
+        </div>
+
+        <div class="flex flex-wrap gap-1.5 pt-2 border-t border-amber-200/80">
+          <span class="text-[10px] font-extrabold text-amber-900 uppercase tracking-wider self-center mr-1">Prova subito:</span>
+          <button type="button" onclick="setMerchantTab('add')" class="px-2.5 py-1.5 rounded-full text-[11px] font-extrabold border transition ${state.merchantTab === 'add' ? 'bg-[#0077CC] text-white border-[#0077CC]' : 'bg-white text-[#003B73] border-sky-200 hover:bg-sky-50'}">✨ AI da Foto <span class="opacity-75 font-bold">(Gold/Plat.)</span></button>
+          <button type="button" onclick="setMerchantTab('catalog')" class="px-2.5 py-1.5 rounded-full text-[11px] font-extrabold border transition ${state.merchantTab === 'catalog' ? 'bg-[#0077CC] text-white border-[#0077CC]' : 'bg-white text-[#003B73] border-sky-200 hover:bg-sky-50'}">📦 Catalogo & Offerte <span class="opacity-75 font-bold">(8 / 25 / 200)</span></button>
+          <button type="button" onclick="setMerchantTab('merch')" class="px-2.5 py-1.5 rounded-full text-[11px] font-extrabold border transition ${state.merchantTab === 'merch' ? 'bg-[#0077CC] text-white border-[#0077CC]' : 'bg-white text-[#003B73] border-sky-200 hover:bg-sky-50'}">🖨️ Volantini A4 QR <span class="opacity-75 font-bold">(Tutti)</span></button>
+          <button type="button" onclick="setMerchantTab('reviews')" class="px-2.5 py-1.5 rounded-full text-[11px] font-extrabold border transition ${state.merchantTab === 'reviews' ? 'bg-[#0077CC] text-white border-[#0077CC]' : 'bg-white text-[#003B73] border-sky-200 hover:bg-sky-50'}">⭐ Google & Recensioni <span class="opacity-75 font-bold">(Tutti)</span></button>
+          <button type="button" onclick="setMerchantTab('plans')" class="px-2.5 py-1.5 rounded-full text-[11px] font-extrabold border transition ${isPlansActive ? 'bg-[#0077CC] text-white border-[#0077CC]' : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-50'}">🏆 Confronto Completo & Fondatori</button>
+        </div>
+      </section>
+    ` : '';
+
     const headerCard = `
-      <section class="bg-white rounded-[26px] border-2 ${activeRestrCount > 0 ? 'border-rose-300' : (atLimit ? 'border-amber-200' : 'border-indigo-100')} shadow-sm p-4 space-y-3">
+      ${demoSandboxBanner}
+      <section class="bg-white rounded-[26px] border-2 ${isDemoMode ? 'border-amber-300' : (activeRestrCount > 0 ? 'border-rose-300' : (atLimit ? 'border-amber-200' : 'border-indigo-100'))} shadow-sm p-4 space-y-3">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap mb-1">
+              ${isDemoMode ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold uppercase">🧪 Account Demo</span>` : ''}
               <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-[#0077CC] font-mono text-[11px] font-bold">@${esc(merchant.ownerUsername || 'partner')}</span>
               <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">${esc(merchant.category)}</span>
               <button onclick="openTierActivationPage('${merchant.planId === 'gold' || canClaimPlatinum90Trial(merchant) ? 'platinum' : 'gold'}', false)" class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${merchant.planId === 'platinum' ? 'grad-primary text-white' : (merchant.planId === 'gold' ? 'bg-amber-100 text-amber-900' : 'bg-slate-200 text-slate-700')}">
@@ -9527,7 +10070,7 @@ ${pagesHtml}
             </div>
             <p class="text-xs text-slate-400 truncate">${esc(merchant.address)}</p>
           </div>
-          <button onclick="logoutMerchant()" class="shrink-0 min-h-[38px] px-3 py-1.5 rounded-full border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50">Esci</button>
+          <button onclick="${isDemoMode ? 'exitMerchantDemo()' : 'logoutMerchant()'}" class="shrink-0 min-h-[38px] px-3 py-1.5 rounded-full border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50">${isDemoMode ? 'Esci Demo' : 'Esci'}</button>
         </div>
 
         ${activeRestrLabels.length > 0 ? `
@@ -9755,6 +10298,57 @@ ${pagesHtml}
         <!-- Headline & 3 Card Vantaggi: Svuota-Magazzino e Incassi Immediati in Cassa -->
         ${renderMerchantWarehouseHero(false)}
 
+        <!-- DEMO INTERATTIVA PANNELLO RIVENDITORE (HOME AREA RIVENDITORI) -->
+        <section id="merchant-home-demo-card" class="rounded-[28px] bg-gradient-to-r from-amber-50 via-white to-sky-50 border-2 border-amber-300 shadow-md p-4 sm:p-5 space-y-3.5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+            <div class="space-y-1 min-w-0">
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                <span>🧪</span><span>Demo Interattiva Backoffice • Zero Registrazione</span>
+              </div>
+              <h2 class="font-display font-extrabold text-lg sm:text-xl text-[#003B73] leading-snug">
+                Testa subito il Pannello Rivenditore PACOO prima di iscriverti
+              </h2>
+              <p class="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                Entra con un clic nel backoffice dimostrativo (Piano Platinum attivo) e prova dal vivo l'<strong>Auto-Compilazione AI da Foto in 10 secondi</strong>, le <strong>Offerte Lampo con timer</strong>, la gestione varianti e i <strong>Volantini A4 con QR Code</strong>.
+              </p>
+            </div>
+            <button id="merchant-home-launch-demo-btn" type="button" onclick="launchMerchantDemo('catalog')" class="shrink-0 min-h-[52px] px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 text-white font-display font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 active:scale-[0.98] transition">
+              <span>🚀</span><span>Avvia Demo Pannello (1 Clic)</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-amber-200/70">
+            <button type="button" onclick="launchMerchantDemo('add', 'gold')" class="min-h-[42px] px-3 py-2 rounded-2xl bg-white border border-sky-200 hover:border-[#0077CC] text-left flex items-center gap-2 transition active:scale-[0.99]">
+              <span class="text-base shrink-0">✨</span>
+              <span class="min-w-0">
+                <span class="block text-xs font-extrabold text-[#003B73]">Auto-Compilazione AI da Foto</span>
+                <span class="block text-[10px] font-bold text-amber-700">Inclusa in Gold & Platinum</span>
+              </span>
+            </button>
+            <button type="button" onclick="launchMerchantDemo('catalog', 'platinum')" class="min-h-[42px] px-3 py-2 rounded-2xl bg-white border border-sky-200 hover:border-[#0077CC] text-left flex items-center gap-2 transition active:scale-[0.99]">
+              <span class="text-base shrink-0">📦</span>
+              <span class="min-w-0">
+                <span class="block text-xs font-extrabold text-[#003B73]">Catalogo & Offerte Lampo</span>
+                <span class="block text-[10px] font-bold text-slate-500">Free 8/1 • Gold 25/5 • Plat. 200/∞</span>
+              </span>
+            </button>
+            <button type="button" onclick="launchMerchantDemo('merch', 'free')" class="min-h-[42px] px-3 py-2 rounded-2xl bg-white border border-sky-200 hover:border-[#0077CC] text-left flex items-center gap-2 transition active:scale-[0.99]">
+              <span class="text-base shrink-0">🖨️</span>
+              <span class="min-w-0">
+                <span class="block text-xs font-extrabold text-[#003B73]">Volantini A4 & QR Code</span>
+                <span class="block text-[10px] font-bold text-emerald-700">Incluso in tutti i tier</span>
+              </span>
+            </button>
+          </div>
+          <!-- Funzioni disponibili nei vari tier (Free / Gold / Platinum) -->
+          <div class="pt-2.5 border-t border-amber-200/70 space-y-2">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-[11px] font-extrabold text-[#003B73] uppercase tracking-wider">📋 Funzioni disponibili nei vari tier (clicca un tier per provarlo in Demo)</div>
+              <span class="text-[10px] font-extrabold text-amber-800">🏆 Fondatori: 12 Mesi Platinum Gratis (${state.foundersSpotsLeft}/${state.foundersTotalSpots} posti)</span>
+            </div>
+            ${renderDemoTierFunctionsGuide('platinum', false)}
+          </div>
+        </section>
+
         <div id="merchant-auth-section" class="max-w-lg mx-auto space-y-4">
           <!-- 2-Tab Switcher: ONLY Login & Nuovo Rivenditore -->
           <div class="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-white border border-slate-200 shadow-sm">
@@ -9901,6 +10495,9 @@ ${pagesHtml}
 
         <!-- Tier Comparison Table (FREE / GOLD Decoy / PLATINUM Recommended) -->
         ${renderMerchantTierSection(null)}
+
+        <!-- Merchant Social Proof & Italian Retailers Testimonials (moved here from Client Home) -->
+        ${renderSocialProofSection(true)}
       </div>
     `;
   }
@@ -10384,12 +10981,13 @@ ${pagesHtml}
           </button>
         </div>
 
-        <div class="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-white/10 border border-white/15">
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-2xl bg-white/10 border border-white/15">
           <button onclick="setSuperAdminTab('stats')" class="min-h-[40px] rounded-xl text-[11px] font-bold transition ${state.superAdminTab === 'stats' ? 'bg-white text-[#003B73] shadow' : 'text-sky-100 hover:bg-white/10'}">📊 Stats</button>
           <button onclick="setSuperAdminTab('merchants')" class="min-h-[40px] rounded-xl text-[11px] font-bold transition ${state.superAdminTab === 'merchants' ? 'bg-white text-[#003B73] shadow' : 'text-sky-100 hover:bg-white/10'}">🏪 Negozi</button>
           <button onclick="setSuperAdminTab('products')" class="min-h-[40px] rounded-xl text-[11px] font-bold transition ${state.superAdminTab === 'products' ? 'bg-white text-[#003B73] shadow' : 'text-sky-100 hover:bg-white/10'}">📦 Prodotti</button>
           <button onclick="setSuperAdminTab('alerts')" class="min-h-[40px] rounded-xl text-[11px] font-bold transition ${state.superAdminTab === 'alerts' ? 'bg-white text-[#003B73] shadow' : 'text-sky-100 hover:bg-white/10'}">🚨 Allert${unreadAlerts > 0 ? ` (${unreadAlerts})` : ''}</button>
           <button onclick="setSuperAdminTab('inbox')" class="min-h-[40px] rounded-xl text-[11px] font-bold transition ${state.superAdminTab === 'inbox' ? 'bg-white text-[#003B73] shadow' : 'text-sky-100 hover:bg-white/10'}">✉️ Inbox${unreadSaInbox > 0 ? ` (${unreadSaInbox})` : ''}</button>
+          <button id="sa-tab-backup" onclick="setSuperAdminTab('backup')" class="min-h-[40px] rounded-xl text-[11px] font-extrabold transition ${state.superAdminTab === 'backup' ? 'bg-yellow-300 text-[#003B73] shadow' : 'text-yellow-200 hover:bg-white/10'}">💾 Backup ZIP</button>
         </div>
       </section>
     `;
@@ -10399,6 +10997,7 @@ ${pagesHtml}
     else if (state.superAdminTab === 'merchants') bodyHtml = renderSuperAdminMerchants();
     else if (state.superAdminTab === 'products') bodyHtml = renderSuperAdminProducts();
     else if (state.superAdminTab === 'alerts') bodyHtml = renderSuperAdminAlerts();
+    else if (state.superAdminTab === 'backup') bodyHtml = renderSuperAdminBackup();
     else bodyHtml = renderSuperAdminInbox();
 
     const staffVersionFooter = `
@@ -10411,12 +11010,14 @@ ${pagesHtml}
   }
 
   function renderSuperAdminStats() {
-    const totalShops = state.shops.length;
-    const suspendedShops = state.shops.filter(s => isShopSuspended(s)).length;
-    const restrictedShops = state.shops.filter(s => countActiveRestrictions(s) > 0).length;
-    const totalProducts = state.products.length;
-    const availableProducts = state.products.filter(p => !isProductSoldOut(p)).length;
-    const activeOffers = state.products.filter(p => p.isOfferActive);
+    const nonDemoShops = state.shops.filter(s => s.id !== DEMO_MERCHANT_SHOP_ID && !s.isDemoSandbox);
+    const nonDemoProducts = state.products.filter(p => p.shopId !== DEMO_MERCHANT_SHOP_ID && !p.isDemoSandbox);
+    const totalShops = nonDemoShops.length;
+    const suspendedShops = nonDemoShops.filter(s => isShopSuspended(s)).length;
+    const restrictedShops = nonDemoShops.filter(s => countActiveRestrictions(s) > 0).length;
+    const totalProducts = nonDemoProducts.length;
+    const availableProducts = nonDemoProducts.filter(p => !isProductSoldOut(p)).length;
+    const activeOffers = nonDemoProducts.filter(p => p.isOfferActive);
     const avgDiscount = activeOffers.length
       ? Math.round(activeOffers.reduce((acc, p) => acc + effectiveDiscount(p), 0) / activeOffers.length)
       : 0;
@@ -10429,7 +11030,7 @@ ${pagesHtml}
     // Tier breakdown (visible EXCLUSIVELY to SuperAdmin)
     const tierCounts = { platinum: 0, gold: 0, free: 0 };
     let estimatedMrr = 0;
-    state.shops.forEach(s => {
+    nonDemoShops.forEach(s => {
       const pid = PLANS[s.planId] ? s.planId : 'free';
       tierCounts[pid]++;
       if (!isShopSuspended(s)) estimatedMrr += PLANS[pid].monthly;
@@ -10437,13 +11038,13 @@ ${pagesHtml}
 
     // Top Categories by product count & offers
     const catStats = POPULAR_CATEGORIES.map(c => {
-      const items = state.products.filter(p => p.category === c.id);
+      const items = nonDemoProducts.filter(p => p.category === c.id);
       const offers = items.filter(p => p.isOfferActive).length;
       return { id: c.id, icon: c.icon, count: items.length, offers };
     }).sort((a, b) => b.count - a.count);
 
     // Top Shops by active products & client followers
-    const topShops = [...state.shops]
+    const topShops = [...nonDemoShops]
       .map(s => ({
         shop: s,
         prods: productsForShop(s.id).length,
@@ -10453,7 +11054,7 @@ ${pagesHtml}
       .sort((a, b) => (b.prods + b.followers * 2) - (a.prods + a.followers * 2))
       .slice(0, 6);
 
-    const fakeShopsCount = state.shops.filter(s => isGeneratedFakeShop(s)).length;
+    const fakeShopsCount = nonDemoShops.filter(s => isGeneratedFakeShop(s)).length;
     const realShopsCount = totalShops - fakeShopsCount;
 
     const kpiCards = [
@@ -10626,7 +11227,8 @@ ${pagesHtml}
     const citiesForAdmin = (countryF === 'all' ? ALL_CITIES : ALL_CITIES.filter(c => c.country === countryF))
       .slice()
       .sort((a, b) => a.city.localeCompare(b.city, 'it'));
-    const list = state.shops.filter(s => {
+    const nonDemoShops = state.shops.filter(s => s.id !== DEMO_MERCHANT_SHOP_ID && !s.isDemoSandbox);
+    const list = nonDemoShops.filter(s => {
       if (countryF !== 'all' && (s.country || 'IT') !== countryF) return false;
       if (cf !== 'all' && s.city !== cf) return false;
       if (tf === 'fake' && !isGeneratedFakeShop(s)) return false;
@@ -10638,17 +11240,17 @@ ${pagesHtml}
     });
     const shown = list.slice(0, state.superAdminMerchantsLimit);
     const remaining = list.length - shown.length;
-    const totalFakeShops = state.shops.filter(s => isGeneratedFakeShop(s)).length;
-    const totalRealShops = state.shops.length - totalFakeShops;
+    const totalFakeShops = nonDemoShops.filter(s => isGeneratedFakeShop(s)).length;
+    const totalRealShops = nonDemoShops.length - totalFakeShops;
 
     const filterPills = [
-      ['all', `Tutti (${state.shops.length})`],
+      ['all', `Tutti (${nonDemoShops.length})`],
       ['real', `✅ Solo Reali (${totalRealShops})`],
       ['fake', `🤖 Fake Generati (${totalFakeShops})`],
       ['platinum', '★ Platinum'],
       ['gold', '◆ Gold'],
       ['free', '● Free'],
-      ['restricted', `⚠️ Con Flag (${state.shops.filter(s => countActiveRestrictions(s) > 0).length})`]
+      ['restricted', `⚠️ Con Flag (${nonDemoShops.filter(s => countActiveRestrictions(s) > 0).length})`]
     ];
 
     return `
@@ -10762,6 +11364,7 @@ ${pagesHtml}
   function renderSuperAdminProducts() {
     const q = state.superAdminProductQuery.trim().toLowerCase();
     const list = state.products.filter(p => {
+      if (p.shopId === DEMO_MERCHANT_SHOP_ID || p.isDemoSandbox) return false;
       if (!q) return true;
       const s = shopById(p.shopId);
       return `${p.name} ${p.model} ${p.ean} ${p.category} ${(p.tags || []).join(' ')} ${s?.name || ''} ${s?.city || ''} ${s?.country || ''}`.toLowerCase().includes(q);
@@ -10978,6 +11581,496 @@ ${pagesHtml}
               <p class="text-xs text-slate-600 whitespace-pre-line">${esc(m.body)}</p>
             </article>
           `).join('')}
+        </section>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 9B. SUPERADMIN REAL-TIME SITE BACKUP ZIP & GEMINI AI STUDIO MASTER PROMPT
+  // =========================================================================
+  const PACOO_PROMPT_HISTORY_LOG = [
+    {
+      step: 1,
+      title: 'Layout Home orientato alla ricerca',
+      request: 'Inserire sotto al logo una descrizione chiara ("le offerte sotto casa tua"), spostare il motore di ricerca in alto in prima battuta, lasciare la barra prodotti in evidenza sotto la ricerca, spostare la mappa più in basso e aprire tutti i prodotti solo dopo una ricerca.'
+    },
+    {
+      step: 2,
+      title: 'Sintesi slogan & ampliamento a 18 categorie',
+      request: 'Sintetizzare la descrizione in una sola riga meno invasiva dando più evidenza alla ricerca e ampliando le tipologie prodotti a 18 categorie merceologiche complete.'
+    },
+    {
+      step: 3,
+      title: 'Fix Chromium WebView variations seed',
+      request: 'Risolvere l’errore Chromium variations_seed_loader.cc (Seed missing signature) pulendo in modo sicuro i seed obsoleti della WebView all’avvio.'
+    },
+    {
+      step: 4,
+      title: 'Accesso con Email o Nome Utente per tutti i ruoli',
+      request: 'Consentire a tutti gli utenti registrati (Clienti, Rivenditori e Staff/SuperAdmin) di accedere sia con email che con nome utente.'
+    },
+    {
+      step: 5,
+      title: '3 miglioramenti retail ad alta conversione (AI Foto, Prezzi/Garanzia 60gg, Copy Svuota-Magazzino)',
+      request: 'Integrare: (1) Auto-Compilazione Magica AI da Foto nel backoffice rivenditori (WebP <= 80KB, animazione 1.5s, riconoscimento Gemini per nome/categoria/descrizione/prezzo -25%/colori/taglie); (2) Piani Gold 29 €/mese e Platinum 69 €/mese, Programma Fondatori 74/100 (12 mesi Platinum gratis + 19 €/mese a vita), Sigillo Garanzia Soddisfatto o Rimborsato 60 Giorni e calcolatore scontrino medio interattivo; (3) Copywriting Svuota-Magazzino e Incassi in Cassa + 3 card vantaggi.'
+    },
+    {
+      step: 6,
+      title: 'Debug completo e verifica funzionale',
+      request: 'Eseguire debug approfondito e test automatizzati verificando tutte le funzionalità chiave.'
+    },
+    {
+      step: 7,
+      title: 'Espansione negozi e prodotti per tutte le 18 categorie',
+      request: 'Aggiornare e aggiungere negozi con prodotti reali per tutte le nuove categorie inserite su Roma e in tutte le città.'
+    },
+    {
+      step: 8,
+      title: 'Ottimizzazione Home iniziale, CTA Fondatori, Mappa Quartiere, 3 Badge Fiducia e Logo Adattivo',
+      request: 'Rimuovere la ripetizione testuale nell’intestazione lasciando "PACOO – Pensaci Tuuu! • Offerte nei negozi vicini a te", aggiungere CTA oro/arancio animata "🏪 Hai un negozio? 1 Anno Gratis (74/100 posti)", mappa iper-locale "Offerte Lampo nel tuo Quartiere" con GPS + selettore rapido zona (Roma Prati, Roma Centro, Roma San Giovanni, Milano, Bologna) centrata di default su Roma, 3 micro-badge fiducia sotto ricerca e logo adattivo pulito.'
+    },
+    {
+      step: 9,
+      title: 'Tag riservato Staff per negozi Fake Generati vs Reali',
+      request: 'Indicare esclusivamente nel pannello SuperAdmin/Staff un tag visibile solo allo Staff ("🤖 Fake Generato" / "✅ Reale") con filtri rapidi dedicati.'
+    },
+    {
+      step: 10,
+      title: 'Demo interattiva Pannello Rivenditore in Home',
+      request: 'Inserire una demo interattiva 1-clic del pannello rivenditore accessibile sia dalla Home che dalla schermata Area Rivenditori senza registrazione e completamente isolata da mappa/ricerca/statistiche pubbliche.'
+    },
+    {
+      step: 11,
+      title: 'Specifica funzioni per tier e simulatore live nella Demo Rivenditore',
+      request: 'Specificare nella Demo Rivenditore tutte le funzioni disponibili nei vari tier (FREE 0 €, GOLD 29 €/mese, PLATINUM 69 €/mese) con simulatore live per cambiare tier durante la prova.'
+    },
+    {
+      step: 12,
+      title: 'Riprogettazione completa Studio Merch A4 2026',
+      request: 'Riprogettare tutto il merch dei rivenditori integrando tutte le modifiche: 6 formati A4 (Locandina Quartiere con offerte live, 6 Cartellini Svuota-Magazzino ritagliabili, Cavalletto Cassa, 4 Cartoline Busta, Vetrofania 24/7, Scheda Passaparola & Fondatori B2B), 3 stili stampa (incluso Risparmio Inchiostro B/N), logo adattivo e i 3 badge fiducia cliente.'
+    },
+    {
+      step: 13,
+      title: 'Backup ZIP del sito in tempo reale + Log Prompt Completo Gemini AI Studio in SuperAdmin',
+      request: 'Creare nel pannello SuperAdmin un sistema di backup scaricabile in file ZIP aggiornato in tempo reale con il codice completo del sito (index.html + logo), lo snapshot dati live e il file log con il prompt completo per Gemini AI Studio pronto per ricreare l’app da zero e aggiornato progressivamente ad ogni nuovo prompt.'
+    },
+    {
+      step: 14,
+      title: 'Snellimento sezione Rivenditori in Home e spostamento nell’Area Rivenditori dedicata',
+      request: 'Snellire la sezione rivenditori nella Home Clienti trasformandola in un banner compatto di rimando ("Hai un negozio? → Area Rivenditori") e spostare nella schermata dedicata Area Rivenditori tutta la presentazione completa, la Demo Backoffice con matrice tier, i piani e la sezione social proof / testimonianze dei rivenditori italiani.'
+    }
+  ];
+
+  function getLiveSiteCodeStats() {
+    if (window.PacooAndroid && typeof window.PacooAndroid.getLiveCodeStatsJson === 'function') {
+      try {
+        const parsed = JSON.parse(window.PacooAndroid.getLiveCodeStatsJson() || '{}');
+        if (parsed && parsed.bytes > 0) return parsed;
+      } catch (e) { /* fallback */ }
+    }
+    const raw = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+    const bytes = new TextEncoder().encode(raw).length;
+    const lines = raw.split('\n').length;
+    return { bytes, lines, hasLogo: true, platform: 'web' };
+  }
+
+  function buildPacooPromptChangelogText() {
+    const nowIso = new Date().toISOString();
+    const stats = getLiveSiteCodeStats();
+    const nonDemoShops = state.shops.filter(s => s.id !== DEMO_MERCHANT_SHOP_ID && !s.isDemoSandbox);
+    const nonDemoProds = state.products.filter(p => p.shopId !== DEMO_MERCHANT_SHOP_ID && !p.isDemoSandbox);
+    const fakeShops = nonDemoShops.filter(s => isGeneratedFakeShop(s)).length;
+    const realShops = nonDemoShops.length - fakeShops;
+    const customNotes = state.superAdminPromptNotes || [];
+
+    const lines = [
+      '================================================================================',
+      `PACOO – PENSACI TUUU! | LOG CRONOLOGICO PROMPT & AGGIORNAMENTI LIVE (v${PACOO_SITE_VERSION})`,
+      '================================================================================',
+      `Generato in tempo reale: ${nowIso}`,
+      `Ambiente: ${stats.platform === 'android' ? 'Android App (APK Assets Live)' : 'Web PWA Live'}`,
+      `Dimensione codice index.html: ${stats.lines.toLocaleString('it-IT')} righe • ${(stats.bytes / 1024).toFixed(1)} KB`,
+      `Stato Catalogo Live: ${POPULAR_CATEGORIES.length} categorie | ${nonDemoShops.length} negozi (${realShops} reali, ${fakeShops} fake generati) | ${nonDemoProds.length} prodotti`,
+      `Totale prompt registrati in chat: ${PACOO_PROMPT_HISTORY_LOG.length}${customNotes.length ? ` + ${customNotes.length} note personalizzate Staff` : ''}`,
+      '',
+      '--- CRONOLOGIA PROMPT APPLICATI AL CODICE ---',
+      ...PACOO_PROMPT_HISTORY_LOG.map(entry =>
+        `[PROMPT #${String(entry.step).padStart(2, '0')}] ${entry.title}\n` +
+        `Richiesta: ${entry.request}\n`
+      )
+    ];
+
+    if (customNotes.length > 0) {
+      lines.push('--- NOTE / PROMPT AGGIUNTIVI REGISTRATI DAL SUPERADMIN ---');
+      customNotes.forEach((n, idx) => {
+        lines.push(`[NOTA STAFF #${idx + 1} • ${n.createdAt || ''}] ${n.text}`);
+      });
+      lines.push('');
+    }
+
+    lines.push('================================================================================');
+    lines.push('FINE LOG — File generato automaticamente dal pannello Staff/SuperAdmin PACOO.');
+    return lines.join('\n');
+  }
+
+  function buildPacooMasterRebuildPrompt() {
+    const nowIso = new Date().toISOString();
+    const stats = getLiveSiteCodeStats();
+    const catList = POPULAR_CATEGORIES.map(c => `${c.icon} ${c.id}`).join(', ');
+    const customNotes = state.superAdminPromptNotes || [];
+
+    return [
+      `# MASTER PROMPT COMPLETO PER GEMINI AI STUDIO — PACOO – Pensaci Tuuu! (v${PACOO_SITE_VERSION})`,
+      `# Generato in tempo reale il: ${nowIso}`,
+      `# Codice di riferimento attuale: index.html (${stats.lines.toLocaleString('it-IT')} righe, ${(stats.bytes / 1024).toFixed(1)} KB)`,
+      '',
+      'Crea da zero l’app Android (Kotlin + Jetpack Compose WebView PWA host + Firebase AI Logic) e PWA completa "PACOO – Pensaci Tuuu! | Local Shopping", moderna stile 2026, in italiano, integrando TUTTE le specifiche seguenti:',
+      '',
+      '## 1. IDENTITÀ VISIVA, HEADER & HOME IPER-LOCALE',
+      '- Brand e sottotitolo pulito (senza ripetizioni nell’intestazione): "PACOO – Pensaci Tuuu! • Offerte nei negozi vicini a te".',
+      '- Logo ufficiale adattivo nell’header (object-contain, angoli arrotondati puliti, zero bordi sporchi, mix-blend-mode multiply su sfondi chiari).',
+      '- In alto a destra nell’header: pulsante CTA negozianti color oro/arancio con micro-animazione: "🏪 Hai un negozio? 1 Anno Gratis (74/100 posti)" che apre direttamente Area Rivenditori → Programma Fondatori.',
+      '- Sotto al logo: descrizione sintetica su una sola riga ("Le offerte sotto casa tua"), motore di ricerca in cima in prima battuta, 3 micro-badge rassicuranti subito sotto la ricerca:',
+      '  ✓ Prodotti reali disponibili oggi in negozio',
+      '  ✓ Nessun pagamento online: blocchi l’offerta e paghi in cassa',
+      '  ✓ Prezzi verificati con timer di scadenza',
+      '- Barra "Annunci in Evidenza" (max 10 km live GPS) posizionata subito sotto la ricerca; lista completa prodotti espansa solo dopo una ricerca o filtro attivo; paginazione a 12 elementi e loading="lazy".',
+      '- Mappa spostata più in basso con titolo "Offerte Lampo nel tuo Quartiere", tasto "📍 Usa GPS" e selettore rapido "Scegli zona:" (Roma Prati, Roma Centro, Roma San Giovanni, Milano, Bologna). Default automatico su Roma per evitare effetto mappa vuota.',
+      '- In fondo alla Home Clienti: solo una striscia snella e compatta ("Hai un negozio? • 1 Anno Gratis → Area Rivenditori") per non appesantire l’esperienza cliente; tutta la presentazione estesa, demo, matrice tier, piani e testimonianze rivenditori risiedono nella schermata dedicata Area Rivenditori.',
+      '',
+      '## 2. CATALOGO COMPLETO (18 CATEGORIE & NEGOZI MULTI-CITTÀ)',
+      `- Categorie merceologiche (${POPULAR_CATEGORIES.length}): ${catList}.`,
+      '- Popolamento negozi e prodotti reali coerenti per tutte le 18 categorie su Roma e sui capoluoghi italiani/europei (62 città, 7 Paesi).',
+      '- Compressione automatica foto prodotto in WebP <= 80 KB (lato client e Android nativo).',
+      '- Assistente AI "Stefano" e Ricerca Visiva PACOO Lens alimentati da Firebase AI Logic (Gemini).',
+      '',
+      '## 3. AUTENTICAZIONE UNIFICATA (EMAIL O NOME UTENTE)',
+      '- Tutti gli utenti registrati (Clienti, Rivenditori, Staff/SuperAdmin) possono accedere sia tramite indirizzo email che tramite nome utente (@username), oltre al flusso Google Sign-In.',
+      '',
+      '## 4. BACKOFFICE RIVENDITORI AD ALTA CONVERSIONE (SVUOTA-MAGAZZINO + AI + PREZZI)',
+      '- Copywriting posizionamento Svuota-Magazzino e Incassi in Cassa:',
+      '  * Headline: "Trasforma il fine serie e le taglie rimaste in incassi immediati in cassa – Zero commissioni sulle vendite."',
+      '  * Sottotitolo: "Non regalare margine ai marketplace online: metti in offerta lampo i prodotti fermi a scaffale, attira i clienti del quartiere direttamente in negozio e riporta il prezzo al listino in automatico allo scadere del timer."',
+      '  * 3 Card Vantaggi: (1) 📦 Svuota il Magazzino; (2) 💶 100% Incasso in Cassa; (3) ⚡️ 10 Secondi con l’AI.',
+      '- ✨ Auto-Compilazione Magica AI da Foto nel modulo creazione prodotto: pulsante prominente in alto "✨ Scatta o Carica Foto → Compila Tutto con AI", compressione WebP <= 80 KB, animazione 1.5s "Analisi immagine e riconoscimento prodotto in corso...", compilazione automatica tramite Gemini di nome/modello, categoria, descrizione locale persuasiva, prezzo scontato (-25%), EAN-13, colori e taglie.',
+      '- Piani & Abbonamenti:',
+      '  * Programma Fondatori attivo in alto: 74 / 100 posti rimasti – 12 Mesi Platinum Gratis + 19 €/mese bloccati a vita.',
+      '  * FREE (0 €/mese): max 8 prodotti, 1 offerta lampo, mappa, volantini A4 QR, 0% commissioni.',
+      '  * GOLD (29 €/mese): max 25 prodotti, max 5 offerte lampo, ✨ AI da foto, priorità categoria, Promo Inbox singolo prodotto, supporto 48h.',
+      '  * PLATINUM (69 €/mese): max 200 prodotti, offerte lampo illimitate, posizionamento #1 + Annunci in Evidenza Home, Promo Inbox prodotto + negozio, statistiche avanzate, supporto < 2h.',
+      '  * 🛡️ Garanzia Soddisfatto o Rimborsato 60 Giorni sotto le card a pagamento (100% rimborso con 1 clic se < 10 visite/prenotazioni dalla mappa in 60 giorni).',
+      '  * Micro-calcolatore interattivo scontrino medio (€, es. 60 € -> 1 sola vendita/mese ripaga PACOO).',
+      '- Sezione Social Proof & Testimonianze Rivenditori Italiani posizionata nella schermata dedicata Area Rivenditori.',
+      '',
+      '## 5. DEMO INTERATTIVA PANNELLO RIVENDITORE CON SIMULATORE TIER',
+      '- Collocata nella schermata dedicata Area Rivenditori (raggiungibile con 1 clic anche dal banner compatto in Home o dal pulsante Fondatori in header) senza registrazione.',
+      '- Vetrina demo sandbox completamente isolata (non salva in localStorage, non appare in mappa pubblica, ricerca, evidenza o statistiche Staff).',
+      '- Include guida visiva alle funzioni incluse/escluse per FREE, GOLD e PLATINUM + simulatore live per cambiare tier in tempo reale dentro la demo e pulsante "🚀 Registra il tuo Negozio".',
+      '',
+      '## 6. STUDIO MERCH A4 RIVENDITORI 2026 (6 TEMPLATE STAMPABILI)',
+      '- 6 formati A4 personalizzabili con QR Code negozio, Code-128 barcode, logo adattivo, 3 stili stampa (Blu PACOO 2026, Oro Offerte Lampo, Risparmio Inchiostro B/N), toggle 3 badge fiducia e toggle offerte lampo live:',
+      '  1. Locandina Vetrina "Quartiere" (con fino a 3 offerte lampo reali dal catalogo)',
+      '  2. 6 Cartellini Svuota-Magazzino ritagliabili (2×3) con prezzi reali e mini QR',
+      '  3. Cavalletto da Cassa Pieghevole fronte/retro',
+      '  4. 4 Cartoline da Busta Acquisto (2×2 A6)',
+      '  5. Vetrofania "Aperti 24/7 nel Quartiere"',
+      '  6. Scheda Passaparola Rivenditori & Programma Fondatori B2B (con tier, Garanzia 60gg, AI 10s, Demo 1-clic e codice referral).',
+      '- Anteprima A4 adattiva allo schermo + stampa/PDF nativa Android (PrintManager) e download HTML A4.',
+      '',
+      '## 7. CONSOLE STAFF / SUPERADMIN',
+      '- Denominata "Staff" (mai esporre credenziali o link admin in chiaro).',
+      '- Tag visibili SOLO allo Staff per distinguere negozi "🤖 Fake Generato" vs "✅ Reale" con filtri rapidi dedicati.',
+      '- Gestione Statistiche, Negozi & Tier/Restrizioni, Prodotti, Allert prezzi errati, Inbox e tab dedicata "💾 Backup ZIP" che esporta in tempo reale un archivio .zip con il codice live (index.html + pacoo_logo.jpg), lo snapshot JSON dei dati, il file PROMPT_CHANGELOG.log e questo Master Prompt aggiornato per Gemini AI Studio.',
+      '',
+      '## 8. REQUISITI TECNICI ANDROID',
+      '- MainActivity.kt in Jetpack Compose con WebView edge-to-edge (WindowInsets.safeDrawing), pulizia seed Chromium WebView all’avvio, Photo Picker zero-permessi, FileProvider per fotocamera, PrintManager per stampa A4, e Storage Access Framework (CreateDocument "application/zip") per salvare il backup ZIP nativo senza permessi storage invasivi.',
+      ...(customNotes.length > 0 ? [
+        '',
+        '## 9. NOTE E SPECIFICHE AGGIUNTIVE REGISTRATE DALLO STAFF',
+        ...customNotes.map((n, i) => `${i + 1}. ${n.text}`)
+      ] : [])
+    ].join('\n');
+  }
+
+  function buildPacooLiveStateBackupJson() {
+    const nonDemoShops = state.shops.filter(s => s.id !== DEMO_MERCHANT_SHOP_ID && !s.isDemoSandbox);
+    const nonDemoProducts = state.products.filter(p => p.shopId !== DEMO_MERCHANT_SHOP_ID && !p.isDemoSandbox);
+    return JSON.stringify({
+      exportedAt: new Date().toISOString(),
+      version: PACOO_SITE_VERSION,
+      summary: {
+        categories: POPULAR_CATEGORIES.length,
+        totalShops: nonDemoShops.length,
+        fakeGeneratedShops: nonDemoShops.filter(s => isGeneratedFakeShop(s)).length,
+        realShops: nonDemoShops.filter(s => !isGeneratedFakeShop(s)).length,
+        totalProducts: nonDemoProducts.length,
+        activeOffers: nonDemoProducts.filter(p => p.isOfferActive).length,
+        clientAccounts: state.clientAccounts.length,
+        merchantAccounts: state.accounts.length,
+        promptLogEntries: PACOO_PROMPT_HISTORY_LOG.length + (state.superAdminPromptNotes || []).length
+      },
+      config: {
+        plans: PLANS,
+        foundersSpotsLeft: state.foundersSpotsLeft,
+        foundersTotalSpots: state.foundersTotalSpots,
+        paypalConfig: state.paypalConfig,
+        merchQrConfig: state.merchQrConfig
+      },
+      shops: nonDemoShops,
+      products: nonDemoProducts,
+      reviews: state.reviews || [],
+      adminAlerts: state.adminAlerts || [],
+      superAdminPromptNotes: state.superAdminPromptNotes || []
+    }, null, 2);
+  }
+
+  function buildPacooBackupReadmeText() {
+    return [
+      `PACOO – Pensaci Tuuu! | Archivio Backup Completo v${PACOO_SITE_VERSION}`,
+      `Esportato il: ${new Date().toLocaleString('it-IT')}`,
+      '',
+      'CONTENUTO DELL’ARCHIVIO ZIP:',
+      '1. index.html',
+      '   Codice sorgente completo e aggiornato in tempo reale del sito/PWA PACOO.',
+      '2. pacoo_logo.jpg (incluso su export Android)',
+      '   Asset grafico ufficiale del logo PACOO.',
+      '3. PROMPT_COMPLETO_GEMINI_AI_STUDIO.txt',
+      '   Prompt master pronto da copiare e incollare su Gemini AI Studio per ricreare l’intera app da zero.',
+      '4. PROMPT_CHANGELOG.log',
+      '   Registro cronologico completo di tutti i prompt inviati in chat + eventuali note Staff.',
+      '5. pacoo_live_state_backup.json',
+      '   Snapshot JSON in tempo reale di negozi, prodotti, piani, configurazioni QR/PayPal, recensioni e allert.',
+      '',
+      'COME RICREARE O RIPRISTINARE IN 3 PASSAGGI:',
+      '- Per ripristinare il sito web: carica index.html e pacoo_logo.jpg sul tuo hosting statico.',
+      '- Per ricreare il progetto in Gemini AI Studio: apri un nuovo progetto e incolla il contenuto di PROMPT_COMPLETO_GEMINI_AI_STUDIO.txt.',
+      '- Per consultare lo storico delle modifiche: apri PROMPT_CHANGELOG.log.'
+    ].join('\n');
+  }
+
+  // Self-contained pure-JS ZIP archive builder (CRC-32 + PKZIP Store, UTF-8 safe, zero external deps)
+  function buildZipBlobFromEntries(entries) {
+    const encoder = new TextEncoder();
+    const crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      crcTable[i] = c >>> 0;
+    }
+    const crc32 = (bytes) => {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    };
+    const now = new Date();
+    const dosTime = ((now.getHours() & 0x1F) << 11) | ((now.getMinutes() & 0x3F) << 5) | ((now.getSeconds() >> 1) & 0x1F);
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 0x7F) << 9) | (((now.getMonth() + 1) & 0x0F) << 5) | (now.getDate() & 0x1F);
+
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    entries.forEach(entry => {
+      const nameBytes = encoder.encode(entry.name);
+      const dataBytes = entry.bytes instanceof Uint8Array ? entry.bytes : encoder.encode(String(entry.text || ''));
+      const crc = crc32(dataBytes);
+
+      const localHeader = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(localHeader.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+      lv.setUint16(8, 0, true); // Store
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, dataBytes.length, true);
+      lv.setUint32(22, dataBytes.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      localHeader.set(nameBytes, 30);
+
+      localParts.push(localHeader, dataBytes);
+
+      const centralHeader = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(centralHeader.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, dataBytes.length, true);
+      cv.setUint32(24, dataBytes.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      centralHeader.set(nameBytes, 46);
+
+      centralParts.push(centralHeader);
+      offset += localHeader.length + dataBytes.length;
+    });
+
+    const centralSize = centralParts.reduce((acc, p) => acc + p.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+  }
+
+  function renderSuperAdminBackup() {
+    if (!state.isSuperAdmin || state.mode !== 'superadmin') return '';
+    const stats = getLiveSiteCodeStats();
+    const nonDemoShops = state.shops.filter(s => s.id !== DEMO_MERCHANT_SHOP_ID && !s.isDemoSandbox);
+    const nonDemoProds = state.products.filter(p => p.shopId !== DEMO_MERCHANT_SHOP_ID && !p.isDemoSandbox);
+    const fakeShops = nonDemoShops.filter(s => isGeneratedFakeShop(s)).length;
+    const realShops = nonDemoShops.length - fakeShops;
+    const customNotes = state.superAdminPromptNotes || [];
+    const totalPrompts = PACOO_PROMPT_HISTORY_LOG.length + customNotes.length;
+    const previewTab = state.superAdminBackupPreviewTab || 'master_prompt';
+
+    const masterPromptText = buildPacooMasterRebuildPrompt();
+    const changelogText = buildPacooPromptChangelogText();
+
+    const zipManifestHtml = `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+        <div class="rounded-2xl border border-sky-200 bg-sky-50/70 p-3 space-y-1">
+          <div class="font-mono font-extrabold text-[#003B73]">📄 index.html</div>
+          <div class="text-[11px] text-slate-600">Codice sorgente completo aggiornato in tempo reale (${stats.lines.toLocaleString('it-IT')} righe • ${(stats.bytes / 1024).toFixed(1)} KB).</div>
+        </div>
+        <div class="rounded-2xl border border-amber-200 bg-amber-50/70 p-3 space-y-1">
+          <div class="font-mono font-extrabold text-amber-900">🤖 PROMPT_COMPLETO_GEMINI_AI_STUDIO.txt</div>
+          <div class="text-[11px] text-slate-600">Prompt completo pronto per Gemini AI Studio per ricreare PACOO da zero con tutte le funzioni attuali.</div>
+        </div>
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1">
+          <div class="font-mono font-extrabold text-emerald-900">📝 PROMPT_CHANGELOG.log</div>
+          <div class="text-[11px] text-slate-600">Log cronologico di tutti i ${totalPrompts} prompt e modifiche applicate finora.</div>
+        </div>
+        <div class="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-1">
+          <div class="font-mono font-extrabold text-indigo-900">🗄️ pacoo_live_state_backup.json + pacoo_logo.jpg</div>
+          <div class="text-[11px] text-slate-600">Snapshot dati live (${nonDemoShops.length} negozi, ${nonDemoProds.length} prodotti) + asset logo ufficiale + README_RIPRISTINO.txt.</div>
+        </div>
+      </div>
+    `;
+
+    return `
+      <div id="superadmin-backup-panel" class="space-y-4">
+        <!-- Hero Backup ZIP Card -->
+        <section class="rounded-[28px] bg-gradient-to-br from-slate-900 via-[#003B73] to-[#005EA3] text-white p-5 sm:p-6 shadow-lg border border-sky-400/30 space-y-4">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="space-y-1.5 max-w-2xl">
+              <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-yellow-300 text-[#003B73] text-[10px] font-extrabold uppercase tracking-wider">
+                <span>💾</span><span>Backup Live Riservato SuperAdmin • Aggiornato in Tempo Reale</span>
+              </div>
+              <h2 class="font-display font-extrabold text-xl sm:text-2xl leading-tight">
+                Esporta il Backup Completo del Sito + Prompt Gemini AI Studio (.ZIP)
+              </h2>
+              <p class="text-xs text-sky-100 leading-relaxed">
+                Ogni download genera in tempo reale un archivio <strong>.ZIP</strong> con l'ultima versione di <strong>index.html</strong>, lo snapshot live dei dati, il file <strong>PROMPT_CHANGELOG.log</strong> e il <strong>Prompt Completo per Gemini AI Studio</strong> aggiornato ad ogni modifica richiesta in chat.
+              </p>
+            </div>
+            <div class="shrink-0 flex flex-col gap-2 min-w-[230px]">
+              <button id="sa-download-backup-zip-btn" type="button" onclick="downloadSuperAdminBackupZip()" ${state.superAdminBackupBusy ? 'disabled' : ''} class="min-h-[50px] px-5 py-3 rounded-2xl bg-yellow-300 hover:bg-yellow-200 text-[#003B73] font-display font-extrabold text-sm shadow-lg active:scale-95 transition flex items-center justify-center gap-2 ${state.superAdminBackupBusy ? 'opacity-70' : ''}">
+                <span>📦</span><span>${state.superAdminBackupBusy ? 'Creazione ZIP in corso...' : 'Scarica Backup Completo (.ZIP)'}</span>
+              </button>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button type="button" onclick="copySuperAdminMasterPrompt()" class="min-h-[40px] px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-[11px] font-extrabold text-white active:scale-95 transition">
+                  📋 Copia Prompt
+                </button>
+                <button type="button" onclick="downloadSuperAdminHtmlOnly()" class="min-h-[40px] px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-[11px] font-extrabold text-white active:scale-95 transition">
+                  📄 Solo HTML
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-white/15">
+            <div class="rounded-2xl bg-white/10 px-3 py-2.5">
+              <div class="text-[10px] font-bold text-sky-200 uppercase">Codice Live</div>
+              <div class="font-display font-extrabold text-base text-white mt-0.5">${stats.lines.toLocaleString('it-IT')} righe</div>
+              <div class="text-[10px] text-sky-200">${(stats.bytes / 1024).toFixed(1)} KB • v${PACOO_SITE_VERSION}</div>
+            </div>
+            <div class="rounded-2xl bg-white/10 px-3 py-2.5">
+              <div class="text-[10px] font-bold text-sky-200 uppercase">Storico Prompt</div>
+              <div class="font-display font-extrabold text-base text-yellow-300 mt-0.5">${totalPrompts} voci log</div>
+              <div class="text-[10px] text-sky-200">${PACOO_PROMPT_HISTORY_LOG.length} chat + ${customNotes.length} note Staff</div>
+            </div>
+            <div class="rounded-2xl bg-white/10 px-3 py-2.5">
+              <div class="text-[10px] font-bold text-sky-200 uppercase">Snapshot Dati</div>
+              <div class="font-display font-extrabold text-base text-white mt-0.5">${nonDemoShops.length} negozi</div>
+              <div class="text-[10px] text-sky-200">${realShops} reali • ${fakeShops} fake • ${nonDemoProds.length} prod.</div>
+            </div>
+            <div class="rounded-2xl bg-white/10 px-3 py-2.5">
+              <div class="text-[10px] font-bold text-sky-200 uppercase">Ultimo Export</div>
+              <div class="font-display font-extrabold text-sm text-emerald-300 mt-0.5">${state.superAdminLastBackupAt ? formatRelTime(state.superAdminLastBackupAt) : 'Pronto ora'}</div>
+              <div class="text-[10px] text-sky-200">Sincronizzazione live attiva</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Append Custom Note / Future Prompt Reminder to Log -->
+        <section class="bg-white rounded-[26px] border border-slate-200 p-4 sm:p-5 space-y-3 shadow-xs">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h3 class="font-display font-extrabold text-sm sm:text-base text-slate-900">➕ Aggiungi Nota o Promemoria al Log Prompt</h3>
+              <p class="text-xs text-slate-500">Le note aggiunte qui vengono salvate e incluse automaticamente in <code>PROMPT_CHANGELOG.log</code> e nel Master Prompt dentro il file ZIP.</p>
+            </div>
+            <button type="button" onclick="downloadSuperAdminPromptLogOnly()" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold active:scale-95 transition">
+              📝 Scarica solo .log
+            </button>
+          </div>
+          <form onsubmit="event.preventDefault(); addSuperAdminPromptNote()" class="flex flex-col sm:flex-row gap-2">
+            <input id="sa-prompt-note-input" type="text" maxlength="280" placeholder="Es. Prossimo sviluppo: aggiungi notifiche push offerte weekend..." class="flex-1 px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-[#0077CC]" />
+            <button type="submit" class="min-h-[44px] px-4 py-2.5 rounded-2xl grad-primary text-white font-display font-extrabold text-xs shadow-sm active:scale-95 transition shrink-0">
+              + Aggiungi al Log
+            </button>
+          </form>
+          ${customNotes.length > 0 ? `
+            <div class="space-y-1.5 pt-1">
+              ${customNotes.map(n => `
+                <div class="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-slate-800 break-words">${esc(n.text)}</div>
+                    <div class="text-[10px] text-slate-400">${esc(n.createdAt || '')}</div>
+                  </div>
+                  <button type="button" onclick="removeSuperAdminPromptNote('${esc(n.id)}')" class="shrink-0 w-7 h-7 rounded-lg bg-white border border-slate-200 text-rose-600 text-xs font-bold hover:bg-rose-50" title="Rimuovi nota">✕</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </section>
+
+        <!-- Live Inspector: Master Prompt / Changelog / ZIP Contents -->
+        <section class="bg-white rounded-[26px] border border-slate-200 p-4 sm:p-5 space-y-3 shadow-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex gap-1.5 flex-wrap">
+              <button type="button" onclick="setSuperAdminBackupPreviewTab('master_prompt')" class="px-3 py-1.5 rounded-full text-xs font-extrabold border transition ${previewTab === 'master_prompt' ? 'bg-[#0077CC] text-white border-[#0077CC]' : 'bg-slate-50 text-slate-600 border-slate-200'}">🤖 Prompt Completo AI Studio</button>
+              <button type="button" onclick="setSuperAdminBackupPreviewTab('changelog')" class="px-3 py-1.5 rounded-full text-xs font-extrabold border transition ${previewTab === 'changelog' ? 'bg-[#0077CC] text-white border-[#0077CC]' : 'bg-slate-50 text-slate-600 border-slate-200'}">📝 Log Cronologico (${totalPrompts})</button>
+              <button type="button" onclick="setSuperAdminBackupPreviewTab('zip_manifest')" class="px-3 py-1.5 rounded-full text-xs font-extrabold border transition ${previewTab === 'zip_manifest' ? 'bg-[#0077CC] text-white border-[#0077CC]' : 'bg-slate-50 text-slate-600 border-slate-200'}">📦 File nello ZIP (6)</button>
+            </div>
+            <button type="button" onclick="${previewTab === 'changelog' ? 'copySuperAdminChangelog()' : 'copySuperAdminMasterPrompt()'}" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-[#0077CC] text-xs font-extrabold active:scale-95 transition">
+              📋 Copia Testo
+            </button>
+          </div>
+
+          ${previewTab === 'zip_manifest' ? zipManifestHtml : `
+            <textarea readonly rows="16" class="w-full rounded-2xl bg-slate-950 text-sky-100 font-mono text-[11px] leading-relaxed p-4 border border-slate-800 focus:outline-none">${esc(previewTab === 'changelog' ? changelogText : masterPromptText)}</textarea>
+          `}
         </section>
       </div>
     `;
@@ -12423,7 +13516,8 @@ ${pagesHtml}
         { id: 'sa_merchants', icon: '🏪', label: 'Negozi', active: !state.stefanoOpen && state.superAdminTab === 'merchants', fn: "setSuperAdminTab('merchants')" },
         { id: 'sa_products', icon: '📦', label: 'Prodotti', active: !state.stefanoOpen && state.superAdminTab === 'products', fn: "setSuperAdminTab('products')" },
         { id: 'sa_alerts', icon: '🚨', label: 'Allert', badge: ua, active: !state.stefanoOpen && state.superAdminTab === 'alerts', fn: "setSuperAdminTab('alerts')" },
-        { id: 'sa_inbox', icon: '✉️', label: 'Inbox', badge: ui, active: !state.stefanoOpen && state.superAdminTab === 'inbox', fn: "setSuperAdminTab('inbox')" }
+        { id: 'sa_inbox', icon: '✉️', label: 'Inbox', badge: ui, active: !state.stefanoOpen && state.superAdminTab === 'inbox', fn: "setSuperAdminTab('inbox')" },
+        { id: 'sa_backup', icon: '💾', label: 'Backup', active: !state.stefanoOpen && state.superAdminTab === 'backup', fn: "setSuperAdminTab('backup')" }
       ];
     } else if (state.mode === 'client') {
       const cli = loggedClient();
@@ -12492,6 +13586,9 @@ ${pagesHtml}
 
     if (remountMap && state.mode === 'client' && state.clientTab !== 'favorites' && !state.selectedShopId && !state.isFullScreenMap) {
       mountPreviewMap();
+    }
+    if (state.mode === 'merchant' && state.merchantTab === 'merch') {
+      requestAnimationFrame(updateMerchantMerchPreviewScale);
     }
 
     // Preserve text input cursor during typing re-renders
@@ -13990,7 +15087,355 @@ ${pagesHtml}
     openModal('gold_promo_welcome', created.id);
   };
 
+  function cleanupDemoMerchantSandbox() {
+    state.shops = state.shops.filter(s => s.id !== DEMO_MERCHANT_SHOP_ID && !s.isDemoSandbox);
+    state.products = state.products.filter(p => p.shopId !== DEMO_MERCHANT_SHOP_ID && !p.isDemoSandbox);
+    state.inboxMessages = state.inboxMessages.filter(m => m.recipientId !== DEMO_MERCHANT_SHOP_ID && !m.isDemoSandbox);
+    if (state.loggedShopId === DEMO_MERCHANT_SHOP_ID) {
+      state.loggedShopId = null;
+    }
+    state.isMerchantDemo = false;
+  }
+
+  function createDemoMerchantSandbox() {
+    cleanupDemoMerchantSandbox();
+    const now = Date.now();
+    const demoShop = {
+      id: DEMO_MERCHANT_SHOP_ID,
+      isDemoSandbox: true,
+      ownerUsername: 'demo_rivenditore',
+      ownerEmail: 'demo@tuonegozio.it',
+      name: 'Boutique Demo PACOO • Prova Backoffice',
+      planId: 'platinum',
+      billingCycle: 'monthly',
+      category: 'Calzature',
+      country: 'IT',
+      city: 'Roma',
+      region: 'Lazio',
+      zone: 'Prati',
+      address: 'Via Cola di Rienzo 120, Roma (Negozio Dimostrativo)',
+      lat: 41.9089,
+      lng: 12.4631,
+      phone: '06 3200 1234',
+      hours: 'Lun–Sab 09:30 – 19:30',
+      distanceKm: 0.8,
+      rating: 4.9,
+      reviewsCount: 64,
+      description: 'Negozio dimostrativo interattivo per testare tutte le funzionalità del Backoffice Rivenditori PACOO.',
+      referralCode: 'PACOO-DEMO-TEST',
+      isBait: false,
+      restrictions: defaultShopRestrictions(),
+      googleShopping: { ...defaultGoogleShoppingConfig(), autoSyncEnabled: true }
+    };
+
+    const demoProducts = [
+      {
+        id: 'demo-prod-nike-pegasus',
+        shopId: DEMO_MERCHANT_SHOP_ID,
+        isDemoSandbox: true,
+        name: 'Nike Air Zoom Pegasus 41 Running (Fine Serie)',
+        model: 'FD2722-600',
+        ean: '8019759712841',
+        category: 'Calzature',
+        tags: ['nike', 'running', 'fine serie', 'scarpe', 'offerta lampo'],
+        description: 'Ultimi numeri disponibili in negozio con intersuola ReactX e doppia unità Air Zoom.',
+        imageUrl: PRESET_PHOTOS[0].url,
+        initialPrice: 139.99,
+        offerPrice: 99.90,
+        isOfferActive: true,
+        offerExpiresAt: now + 3 * DAY_MS,
+        offerStatus: 'active',
+        isBait: false,
+        isAvailable: true,
+        soldOutLabel: null,
+        hasVariants: true,
+        colors: [{ name: 'Corallo', hex: '#FF5A1F' }, { name: 'Nero', hex: '#0F172A' }],
+        sizes: ['40', '41', '42', '43'],
+        createdAt: now - 1 * DAY_MS
+      },
+      {
+        id: 'demo-prod-adidas-samba',
+        shopId: DEMO_MERCHANT_SHOP_ID,
+        isDemoSandbox: true,
+        name: 'Adidas Originals Samba OG Pelle Bianca',
+        model: 'B75806',
+        ean: '8040598074418',
+        category: 'Calzature',
+        tags: ['adidas', 'samba', 'sneakers', 'pelle', 'casual'],
+        description: 'Sneaker iconica in pelle pieno fiore, ritiro immediato in negozio a zero commissioni.',
+        imageUrl: 'https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=640&q=80',
+        initialPrice: 120.00,
+        offerPrice: 89.90,
+        isOfferActive: true,
+        offerExpiresAt: now + 2 * DAY_MS,
+        offerStatus: 'active',
+        isBait: false,
+        isAvailable: true,
+        soldOutLabel: null,
+        hasVariants: true,
+        colors: [{ name: 'Bianco', hex: '#F8FAFC' }, { name: 'Nero', hex: '#0F172A' }],
+        sizes: ['39', '40', '41', '42'],
+        createdAt: now - 2 * DAY_MS
+      },
+      {
+        id: 'demo-prod-tnf-quest',
+        shopId: DEMO_MERCHANT_SHOP_ID,
+        isDemoSandbox: true,
+        name: 'The North Face Giacca Impermeabile Quest',
+        model: 'NF00A8AZJK3',
+        ean: '8019543781920',
+        category: 'Abbigliamento',
+        tags: ['giacca', 'impermeabile', 'outdoor', 'cambio stagione'],
+        description: 'Guscio DryVent impermeabile e antivento: clicca "Lancia Offerta Lampo" per provare il timer automatico.',
+        imageUrl: PRESET_PHOTOS[2].url,
+        initialPrice: 125.00,
+        offerPrice: null,
+        isOfferActive: false,
+        offerExpiresAt: null,
+        offerStatus: 'none',
+        isBait: false,
+        isAvailable: true,
+        soldOutLabel: null,
+        hasVariants: true,
+        colors: [{ name: 'Nero', hex: '#0F172A' }, { name: 'Verde Bosco', hex: '#059669' }],
+        sizes: ['M', 'L'],
+        createdAt: now - 3 * DAY_MS
+      },
+      {
+        id: 'demo-prod-sony-xm5',
+        shopId: DEMO_MERCHANT_SHOP_ID,
+        isDemoSandbox: true,
+        name: 'Sony WH-1000XM5 Cuffie Wireless ANC (Ex-Demo)',
+        model: 'WH1000XM5B',
+        ean: '8045487361326',
+        category: 'Elettronica',
+        tags: ['sony', 'cuffie', 'bluetooth', 'ex-demo', 'audio'],
+        description: 'Ultimo pezzo da esposizione con garanzia completa e custodia rigida originale.',
+        imageUrl: PRESET_PHOTOS[1].url,
+        initialPrice: 399.00,
+        offerPrice: 299.00,
+        isOfferActive: true,
+        offerExpiresAt: now + 4 * DAY_MS,
+        offerStatus: 'active',
+        isBait: false,
+        isAvailable: true,
+        soldOutLabel: null,
+        hasVariants: true,
+        colors: [{ name: 'Nero', hex: '#0F172A' }, { name: 'Sabbia', hex: '#D6B88D' }],
+        sizes: [],
+        createdAt: now - 4 * DAY_MS
+      }
+    ];
+
+    state.shops.unshift(demoShop);
+    state.products.unshift(...demoProducts);
+    state.inboxMessages.unshift({
+      id: 'msg-demo-welcome',
+      isDemoSandbox: true,
+      recipientType: 'merchant',
+      recipientId: DEMO_MERCHANT_SHOP_ID,
+      senderRole: 'superadmin',
+      senderName: 'Team PACOO',
+      category: 'benvenuto',
+      subject: '🧪 Benvenuto nella Demo del Backoffice Rivenditori!',
+      body: 'Puoi provare tutte le funzioni Platinum: inserisci un articolo con l\'AI da foto in 10 secondi, modifica prezzi e offerte lampo, genera i volantini A4 con QR Code o simula i tuoi incassi.',
+      relatedProductId: null,
+      relatedShopId: DEMO_MERCHANT_SHOP_ID,
+      read: false,
+      createdAt: now
+    });
+    state.loggedShopId = DEMO_MERCHANT_SHOP_ID;
+    state.isMerchantDemo = true;
+  }
+
+  function renderDemoTierFunctionsGuide(activeTierId = 'platinum', isInsideDemo = false) {
+    const tiers = [
+      {
+        id: 'free',
+        badge: '● FREE',
+        name: 'Piano FREE',
+        price: '0 €/mese',
+        note: 'Per iniziare gratis',
+        cardClass: 'bg-white border-slate-200',
+        activeRing: 'ring-2 ring-slate-800 border-slate-800',
+        badgeClass: 'bg-slate-100 text-slate-800',
+        btnClass: 'bg-slate-800 text-white hover:bg-slate-700',
+        included: [
+          'Fino a 8 prodotti attivi in catalogo',
+          '1 offerta lampo attiva alla volta',
+          'Presenza standard su mappa & ricerca',
+          'Volantini A4 QR, Recensioni & Inbox base',
+          '0% commissioni sulle vendite in cassa'
+        ],
+        excluded: [
+          'Auto-compilazione AI da foto (da Gold)',
+          'Avvisi Promo Inbox ai follower',
+          'Annunci in Evidenza Home & Statistiche'
+        ]
+      },
+      {
+        id: 'gold',
+        badge: '◆ GOLD',
+        name: 'Pack GOLD',
+        price: '29 €/mese',
+        note: 'Svuota-magazzino locale',
+        cardClass: 'bg-white border-amber-200',
+        activeRing: 'ring-2 ring-amber-500 border-amber-500',
+        badgeClass: 'bg-amber-100 text-amber-900',
+        btnClass: 'bg-amber-500 text-white hover:bg-amber-600',
+        included: [
+          'Fino a 25 prodotti attivi in catalogo',
+          'Fino a 5 offerte lampo simultanee',
+          '✨ Auto-compilazione AI da foto (10s)',
+          'Posizionamento prioritario in categoria',
+          'Varianti colore/taglia, EAN-13 & Promo Inbox prodotto',
+          'Supporto entro 48h & Garanzia 60 giorni'
+        ],
+        excluded: [
+          'Annunci in Evidenza Home (Platinum)',
+          'Promo Inbox tutto il negozio & Statistiche avanzate'
+        ]
+      },
+      {
+        id: 'platinum',
+        badge: '★ PLATINUM',
+        name: 'Pack PLATINUM',
+        price: '69 €/mese',
+        note: 'Gratis 12 mesi Fondatori (poi 19 €/m)',
+        cardClass: 'bg-sky-50/60 border-sky-300',
+        activeRing: 'ring-2 ring-[#0077CC] border-[#0077CC]',
+        badgeClass: 'grad-primary text-white',
+        btnClass: 'grad-primary text-white',
+        included: [
+          'Fino a 200 prodotti attivi (8× Gold) + Foto HD',
+          'Offerte lampo illimitate con ripristino automatico',
+          'Posizionamento #1 + Annunci in Evidenza Home ★',
+          '✨ AI da foto + Avvisi Promo Inbox (Prodotto + Negozio)',
+          'Statistiche preferiti & conversioni + Supporto < 2h',
+          '0% commissioni + Garanzia Soddisfatto o Rimborsato 60gg'
+        ],
+        excluded: []
+      }
+    ];
+
+    return `
+      <div id="${isInsideDemo ? 'merchant-demo-tier-matrix' : 'merchant-home-demo-tiers'}" class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        ${tiers.map(tier => {
+          const isCurrent = isInsideDemo && activeTierId === tier.id;
+          const onClickHandler = isInsideDemo
+            ? `setMerchantDemoTier('${tier.id}')`
+            : `launchMerchantDemo('catalog', '${tier.id}')`;
+          const btnLabel = isInsideDemo
+            ? (isCurrent ? `✓ Tier ${tier.name.replace('Piano ', '').replace('Pack ', '')} in prova ora` : `Simula ${tier.name.replace('Piano ', '').replace('Pack ', '')} in Demo`)
+            : `Prova Demo ${tier.name.replace('Piano ', '').replace('Pack ', '')}`;
+          return `
+            <div class="rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition ${tier.cardClass} ${isCurrent ? tier.activeRing : ''}">
+              <div class="space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold ${tier.badgeClass}">${tier.badge}</span>
+                    <div class="font-display font-extrabold text-sm text-slate-900 mt-1">${tier.name}</div>
+                    <div class="text-[10px] font-semibold text-slate-500">${tier.note}</div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="font-display font-extrabold text-sm text-[#003B73]">${tier.price}</div>
+                    ${isCurrent ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[9px] font-extrabold uppercase">Attivo</span>` : ''}
+                  </div>
+                </div>
+                <ul class="space-y-1 text-[11px] leading-snug">
+                  ${tier.included.map(item => `
+                    <li class="flex items-start gap-1.5 text-slate-700">
+                      <span class="text-emerald-600 font-extrabold shrink-0">✓</span>
+                      <span>${item}</span>
+                    </li>
+                  `).join('')}
+                  ${tier.excluded.map(item => `
+                    <li class="flex items-start gap-1.5 text-slate-400">
+                      <span class="text-rose-400 font-extrabold shrink-0">✗</span>
+                      <span class="line-through">${item}</span>
+                    </li>
+                  `).join('')}
+                </ul>
+              </div>
+              <button type="button" onclick="${onClickHandler}" class="w-full min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition active:scale-[0.98] ${isCurrent ? 'bg-emerald-600 text-white shadow-xs' : tier.btnClass}">
+                ${btnLabel}
+              </button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  window.toggleMerchantDemoTierGuide = () => {
+    state.demoTierGuideExpanded = !state.demoTierGuideExpanded;
+    renderApp(false);
+  };
+
+  window.setMerchantDemoTier = (planId = 'platinum') => {
+    if (!PLANS[planId]) return;
+    if (!state.isMerchantDemo || state.loggedShopId !== DEMO_MERCHANT_SHOP_ID) {
+      createDemoMerchantSandbox();
+    }
+    const demoShop = shopById(DEMO_MERCHANT_SHOP_ID);
+    if (!demoShop) return;
+    demoShop.planId = planId;
+    const p = PLANS[planId];
+    renderApp();
+    showToast(`🧪 Demo aggiornata al tier ${p.name}: max ${p.maxProducts} prodotti e ${p.maxActiveOffers >= 999 ? 'offerte lampo illimitate' : `max ${p.maxActiveOffers} offerte lampo`}.`);
+  };
+
+  window.launchMerchantDemo = (initialTab = 'catalog', initialPlan = null) => {
+    const allowedTabs = new Set(['catalog', 'add', 'reviews', 'plans', 'referral', 'merch', 'inbox']);
+    const targetTab = allowedTabs.has(initialTab) ? initialTab : 'catalog';
+    if (!state.isMerchantDemo || state.loggedShopId !== DEMO_MERCHANT_SHOP_ID) {
+      createDemoMerchantSandbox();
+    }
+    if (initialPlan && PLANS[initialPlan]) {
+      const demoShop = shopById(DEMO_MERCHANT_SHOP_ID);
+      if (demoShop) demoShop.planId = initialPlan;
+    }
+    state.mode = 'merchant';
+    state.selectedShopId = null;
+    state.stefanoOpen = false;
+    state.merchantTab = targetTab;
+    state.demoTierGuideExpanded = true;
+    if (targetTab === 'add') {
+      state.form = defaultProductForm();
+    }
+    const activeDemoPlan = PLANS[shopById(DEMO_MERCHANT_SHOP_ID)?.planId || 'platinum'];
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast(`🧪 Demo Backoffice attiva in modalità ${activeDemoPlan.name}! Cambia tier in qualsiasi momento.`);
+  };
+
+  window.exitMerchantDemo = () => {
+    cleanupDemoMerchantSandbox();
+    state.merchantTab = 'catalog';
+    state.merchantAuthTab = 'login';
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast('Sei uscito dalla Demo Backoffice.');
+  };
+
+  window.convertMerchantDemoToRegister = () => {
+    cleanupDemoMerchantSandbox();
+    state.mode = 'merchant';
+    state.merchantTab = 'catalog';
+    state.merchantAuthTab = 'register';
+    renderApp();
+    setTimeout(() => {
+      const el = document.getElementById('merchant-auth-section');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+    showToast('🚀 Pronto! Registrati gratis per attivare il tuo negozio reale su PACOO.');
+  };
+
   window.logoutMerchant = () => {
+    if (state.isMerchantDemo || state.loggedShopId === DEMO_MERCHANT_SHOP_ID) {
+      window.exitMerchantDemo();
+      return;
+    }
     state.loggedShopId = null;
     state.merchantTab = 'catalog';
     saveState();
@@ -14407,17 +15852,59 @@ ${pagesHtml}
     renderApp(false);
   };
 
+  function updateMerchantMerchPreviewScale() {
+    const shell = document.getElementById('pacoo-merch-scale-shell');
+    const wrap = document.getElementById('pacoo-merch-preview-wrap');
+    if (!shell || !wrap) return;
+    if (!state.merchPreviewFit) {
+      wrap.style.transform = '';
+      return;
+    }
+    const availW = shell.clientWidth || 794;
+    const scale = Math.min(1, availW / 794);
+    wrap.style.setProperty('--pacoo-a4-scale', String(scale));
+    wrap.style.transform = `scale(${scale})`;
+  }
+
+  window.addEventListener('resize', () => {
+    if (state.mode === 'merchant' && state.merchantTab === 'merch') {
+      updateMerchantMerchPreviewScale();
+    }
+  });
+
   window.setMerchantMerchTemplate = (tplId) => {
     if (!MERCH_A4_TEMPLATES.some(t => t.id === tplId)) return;
     state.merchTemplate = tplId;
     renderApp(false);
+    requestAnimationFrame(updateMerchantMerchPreviewScale);
+  };
+
+  window.setMerchantMerchTheme = (themeId) => {
+    if (!MERCH_PRINT_THEMES[themeId]) return;
+    state.merchTheme = themeId;
+    renderApp(false);
+    requestAnimationFrame(updateMerchantMerchPreviewScale);
+  };
+
+  window.toggleMerchantMerchOption = (kind) => {
+    if (kind === 'trust') state.merchShowTrustBadges = !state.merchShowTrustBadges;
+    else if (kind === 'offers') state.merchShowLiveOffers = !state.merchShowLiveOffers;
+    renderApp(false);
+    requestAnimationFrame(updateMerchantMerchPreviewScale);
+  };
+
+  window.toggleMerchantMerchPreviewFit = () => {
+    state.merchPreviewFit = !state.merchPreviewFit;
+    renderApp(false);
+    requestAnimationFrame(updateMerchantMerchPreviewScale);
   };
 
   window.applyMerchantMerchTagline = () => {
     const val = (document.getElementById('merch-tagline-input')?.value || '').trim().slice(0, 140);
     state.merchTagline = val;
-    showToast('✓ Anteprima A4 aggiornata con la tua frase fidelizzante!');
+    showToast('✓ Anteprima A4 aggiornata con la tua frase personalizzata!');
     renderApp(false);
+    requestAnimationFrame(updateMerchantMerchPreviewScale);
   };
 
   window.useMerchantMerchPreset = (idx) => {
@@ -14425,6 +15912,7 @@ ${pagesHtml}
     if (!preset) return;
     state.merchTagline = preset;
     renderApp(false);
+    requestAnimationFrame(updateMerchantMerchPreviewScale);
   };
 
   window.copyMerchantMerchQrUrl = () => {
@@ -14445,14 +15933,14 @@ ${pagesHtml}
     if (!m) return;
     const activeTpl = MERCH_A4_TEMPLATES.some(t => t.id === state.merchTemplate) ? state.merchTemplate : 'poster';
     const templateIds = scope === 'all' ? MERCH_A4_TEMPLATES.map(t => t.id) : [activeTpl];
-    const htmlDoc = buildStandalonePrintableA4Html(m, templateIds, state.merchTagline);
+    const htmlDoc = buildStandalonePrintableA4Html(m, templateIds, state.merchTagline, getMerchantMerchOptions());
     const safeSlug = String(m.name || 'Negozio').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 32);
     const jobName = scope === 'all' ? `PACOO_Kit_A4_${safeSlug}` : `PACOO_A4_${activeTpl}_${safeSlug}`;
 
     if (window.PacooAndroid && typeof window.PacooAndroid.printHtmlDocument === 'function') {
       window.PacooAndroid.printHtmlDocument(jobName, htmlDoc);
       showToast(scope === 'all'
-        ? '🖨️ Invio del Kit Completo (4 fogli A4) alla stampa / Salva PDF Android...'
+        ? `🖨️ Invio del Kit Completo (${templateIds.length} fogli A4) alla stampa / Salva PDF Android...`
         : '🖨️ Apertura finestra di stampa / Salva PDF A4...');
       return;
     }
@@ -14475,7 +15963,7 @@ ${pagesHtml}
     const m = loggedMerchant();
     if (!m) return;
     const activeTpl = MERCH_A4_TEMPLATES.some(t => t.id === state.merchTemplate) ? state.merchTemplate : 'poster';
-    const htmlDoc = buildStandalonePrintableA4Html(m, [activeTpl], state.merchTagline);
+    const htmlDoc = buildStandalonePrintableA4Html(m, [activeTpl], state.merchTagline, getMerchantMerchOptions());
     const safeSlug = String(m.name || 'negozio').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28);
     const fileName = `pacoo-merch-a4-${activeTpl}-${safeSlug}.html`;
     try {
@@ -15789,6 +17277,187 @@ ${pagesHtml}
     state.mode = 'superadmin';
     state.superAdminTab = tab;
     renderApp(false);
+  };
+
+  function buildBackupTimestampSlug() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+  }
+
+  function triggerBrowserBlobDownload(blob, fileName) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
+  }
+
+  async function fetchLiveWebIndexHtmlSource() {
+    try {
+      if (window.location && /^https?:$/i.test(window.location.protocol)) {
+        const res = await fetch(window.location.href, { cache: 'no-store' });
+        if (res.ok) {
+          const text = await res.text();
+          if (text && text.includes('<html') && text.length > 5000) return text;
+        }
+      }
+    } catch (e) { /* fallback to serialized document */ }
+    return '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+  }
+
+  window.setSuperAdminBackupPreviewTab = (tab) => {
+    if (!state.isSuperAdmin) return;
+    state.superAdminBackupPreviewTab = tab;
+    renderApp(false);
+  };
+
+  window.addSuperAdminPromptNote = () => {
+    if (!state.isSuperAdmin) return;
+    const input = document.getElementById('sa-prompt-note-input');
+    const text = (input?.value || '').trim().slice(0, 280);
+    if (!text) {
+      showToast('Scrivi una nota o un promemoria da aggiungere al log.');
+      return;
+    }
+    state.superAdminPromptNotes = [
+      {
+        id: 'note-' + Date.now().toString(36),
+        text,
+        createdAt: new Date().toLocaleString('it-IT')
+      },
+      ...(state.superAdminPromptNotes || [])
+    ];
+    saveState();
+    showToast('✓ Nota aggiunta al Log Prompt e inclusa nel prossimo Backup ZIP!');
+    renderApp(false);
+  };
+
+  window.removeSuperAdminPromptNote = (noteId) => {
+    if (!state.isSuperAdmin) return;
+    state.superAdminPromptNotes = (state.superAdminPromptNotes || []).filter(n => n.id !== noteId);
+    saveState();
+    showToast('Nota rimossa dal log.');
+    renderApp(false);
+  };
+
+  window.copySuperAdminMasterPrompt = () => {
+    if (!state.isSuperAdmin) return;
+    const txt = buildPacooMasterRebuildPrompt();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt)
+        .then(() => showToast('📋 Prompt Completo per Gemini AI Studio copiato negli appunti!'))
+        .catch(() => showToast('Seleziona il testo nell’anteprima per copiarlo.'));
+    } else {
+      showToast('Seleziona il testo nell’anteprima per copiarlo.');
+    }
+  };
+
+  window.copySuperAdminChangelog = () => {
+    if (!state.isSuperAdmin) return;
+    const txt = buildPacooPromptChangelogText();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt)
+        .then(() => showToast('📋 Log cronologico prompt copiato negli appunti!'))
+        .catch(() => showToast('Seleziona il testo nell’anteprima per copiarlo.'));
+    } else {
+      showToast('Seleziona il testo nell’anteprima per copiarlo.');
+    }
+  };
+
+  window.downloadSuperAdminPromptLogOnly = () => {
+    if (!state.isSuperAdmin) return;
+    const txt = buildPacooPromptChangelogText() + '\n\n' + buildPacooMasterRebuildPrompt();
+    const fileName = `PACOO_PROMPT_LOG_v${PACOO_SITE_VERSION}_${buildBackupTimestampSlug()}.log`;
+    try {
+      triggerBrowserBlobDownload(new Blob([txt], { type: 'text/plain;charset=utf-8' }), fileName);
+      showToast(`📝 File "${fileName}" scaricato!`);
+    } catch (e) {
+      window.copySuperAdminMasterPrompt();
+    }
+  };
+
+  window.downloadSuperAdminHtmlOnly = async () => {
+    if (!state.isSuperAdmin) return;
+    const fileName = `pacoo-index-v${PACOO_SITE_VERSION}-${buildBackupTimestampSlug()}.html`;
+    if (window.PacooAndroid && typeof window.PacooAndroid.exportSiteHtmlBackup === 'function') {
+      state.superAdminBackupBusy = true;
+      renderApp(false);
+      window.PacooAndroid.exportSiteHtmlBackup(fileName);
+      return;
+    }
+    const htmlSource = await fetchLiveWebIndexHtmlSource();
+    triggerBrowserBlobDownload(new Blob([htmlSource], { type: 'text/html;charset=utf-8' }), fileName);
+    showToast(`📄 Backup "${fileName}" scaricato!`);
+  };
+
+  window.pacooBackupZipResult = (ok, message) => {
+    state.superAdminBackupBusy = false;
+    if (ok) {
+      state.superAdminLastBackupAt = Date.now();
+      saveState();
+    }
+    showToast(message || (ok ? '📦 Backup salvato con successo!' : 'Operazione annullata.'));
+    renderApp(false);
+  };
+
+  window.downloadSuperAdminBackupZip = async () => {
+    if (!state.isSuperAdmin || state.superAdminBackupBusy) return;
+    const ts = buildBackupTimestampSlug();
+    const zipFileName = `pacoo-backup-v${PACOO_SITE_VERSION}-${ts}.zip`;
+    const masterPromptText = buildPacooMasterRebuildPrompt();
+    const promptLogText = buildPacooPromptChangelogText();
+    const stateJson = buildPacooLiveStateBackupJson();
+    const readmeText = buildPacooBackupReadmeText();
+
+    state.superAdminBackupBusy = true;
+    renderApp(false);
+
+    if (window.PacooAndroid && typeof window.PacooAndroid.exportBackupZip === 'function') {
+      addAdminAlert({
+        type: 'movement',
+        severity: 'info',
+        title: `Backup ZIP completo avviato (${zipFileName})`,
+        detail: `Esportazione live di index.html, logo, PROMPT_COMPLETO_GEMINI_AI_STUDIO.txt, PROMPT_CHANGELOG.log e snapshot dati JSON.`,
+        actorRole: 'superadmin',
+        actorName: 'Staff'
+      });
+      saveState();
+      window.PacooAndroid.exportBackupZip(zipFileName, masterPromptText, promptLogText, stateJson, readmeText);
+      return;
+    }
+
+    try {
+      const htmlSource = await fetchLiveWebIndexHtmlSource();
+      const zipBlob = buildZipBlobFromEntries([
+        { name: 'index.html', text: htmlSource },
+        { name: 'PROMPT_COMPLETO_GEMINI_AI_STUDIO.txt', text: masterPromptText },
+        { name: 'PROMPT_CHANGELOG.log', text: promptLogText },
+        { name: 'pacoo_live_state_backup.json', text: stateJson },
+        { name: 'README_RIPRISTINO.txt', text: readmeText }
+      ]);
+      triggerBrowserBlobDownload(zipBlob, zipFileName);
+      state.superAdminLastBackupAt = Date.now();
+      state.superAdminBackupBusy = false;
+      addAdminAlert({
+        type: 'movement',
+        severity: 'info',
+        title: `Backup ZIP completo scaricato (${zipFileName})`,
+        detail: `Archivio ZIP generato in tempo reale con codice sorgente index.html, log prompt e prompt completo Gemini AI Studio.`,
+        actorRole: 'superadmin',
+        actorName: 'Staff'
+      });
+      saveState();
+      showToast(`📦 Backup ZIP "${zipFileName}" scaricato con codice live e Prompt AI Studio!`);
+      renderApp(false);
+    } catch (err) {
+      state.superAdminBackupBusy = false;
+      showToast('Errore nella generazione del file ZIP. Riprova.');
+      renderApp(false);
+    }
   };
 
   window.superAdminSetShopTier = (shopId, planId) => {

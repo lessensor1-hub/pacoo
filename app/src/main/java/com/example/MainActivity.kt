@@ -64,6 +64,8 @@ import com.example.data.DeviceLocationHelper
 import com.example.ui.theme.PacooTheme
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -113,7 +115,10 @@ private class PacooAndroidBridge(
     private val onStartVisualSearch: (String, String) -> Unit,
     private val onPrintHtmlDocument: (String, String) -> Unit,
     private val onAutoFillProductFromPhoto: (String, String) -> Unit,
-    private val onStartMerchantAiCapture: (String, String) -> Unit
+    private val onStartMerchantAiCapture: (String, String) -> Unit,
+    private val onGetLiveCodeStatsJson: () -> String,
+    private val onExportBackupZip: (String, String, String, String, String) -> Unit,
+    private val onExportSiteHtmlBackup: (String) -> Unit
 ) {
     @JavascriptInterface
     fun requestLocation(withFeedback: Boolean) {
@@ -151,6 +156,25 @@ private class PacooAndroidBridge(
     }
 
     @JavascriptInterface
+    fun getLiveCodeStatsJson(): String = onGetLiveCodeStatsJson()
+
+    @JavascriptInterface
+    fun exportBackupZip(
+        fileName: String,
+        masterPromptText: String,
+        promptLogText: String,
+        stateJson: String,
+        readmeText: String
+    ) {
+        onExportBackupZip(fileName, masterPromptText, promptLogText, stateJson, readmeText)
+    }
+
+    @JavascriptInterface
+    fun exportSiteHtmlBackup(fileName: String) {
+        onExportSiteHtmlBackup(fileName)
+    }
+
+    @JavascriptInterface
     fun isGeminiLive(): Boolean = true
 }
 
@@ -173,6 +197,8 @@ private fun PacooStandalonePwaHost() {
     var pendingLensTempFile by remember { mutableStateOf<File?>(null) }
     var pendingLensLanguage by remember { mutableStateOf("it") }
     var pendingCapturePurpose by remember { mutableStateOf("lens") }
+    var pendingBackupBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingBackupFileName by remember { mutableStateOf("pacoo-backup.zip") }
 
     suspend fun resolveCachedCountry(lat: Double, lng: Double): String? {
         val cached = lastGeocodedGeo
@@ -438,6 +464,78 @@ private fun PacooStandalonePwaHost() {
         }
     }
 
+    val saveBackupZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        val bytes = pendingBackupBytes
+        val savedName = pendingBackupFileName
+        pendingBackupBytes = null
+        if (uri != null && bytes != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(bytes)
+                            out.flush()
+                        } ?: error("OutputStream non disponibile")
+                        true
+                    }.getOrElse { err ->
+                        Log.e(TAG, "Failed writing backup ZIP", err)
+                        false
+                    }
+                }
+                val msg = JSONObject.quote(
+                    if (ok) "📦 Backup ZIP \"$savedName\" salvato con successo!"
+                    else "Errore durante il salvataggio del file ZIP."
+                )
+                webViewRef?.post {
+                    webViewRef?.evaluateJavascript("window.pacooBackupZipResult && window.pacooBackupZipResult($ok, $msg)", null)
+                }
+            }
+        } else {
+            val msg = JSONObject.quote("Salvataggio backup ZIP annullato.")
+            webViewRef?.post {
+                webViewRef?.evaluateJavascript("window.pacooBackupZipResult && window.pacooBackupZipResult(false, $msg)", null)
+            }
+        }
+    }
+
+    val saveBackupHtmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        val bytes = pendingBackupBytes
+        val savedName = pendingBackupFileName
+        pendingBackupBytes = null
+        if (uri != null && bytes != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(bytes)
+                            out.flush()
+                        } ?: error("OutputStream non disponibile")
+                        true
+                    }.getOrElse { err ->
+                        Log.e(TAG, "Failed writing backup HTML", err)
+                        false
+                    }
+                }
+                val msg = JSONObject.quote(
+                    if (ok) "📄 File \"$savedName\" salvato con successo!"
+                    else "Errore durante il salvataggio di index.html."
+                )
+                webViewRef?.post {
+                    webViewRef?.evaluateJavascript("window.pacooBackupZipResult && window.pacooBackupZipResult($ok, $msg)", null)
+                }
+            }
+        } else {
+            val msg = JSONObject.quote("Salvataggio file HTML annullato.")
+            webViewRef?.post {
+                webViewRef?.evaluateJavascript("window.pacooBackupZipResult && window.pacooBackupZipResult(false, $msg)", null)
+            }
+        }
+    }
+
     val htmlContent = remember(context) {
         runCatching {
             val rawHtml = context.assets.open("index.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -688,6 +786,135 @@ private fun PacooStandalonePwaHost() {
                                             launchLensCameraCapture()
                                         } else {
                                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        }
+                                    }
+                                }
+                            },
+                            onGetLiveCodeStatsJson = {
+                                runCatching {
+                                    val rawBytes = ctx.assets.open("index.html").use { it.readBytes() }
+                                    val lineCount = rawBytes.count { it == '\n'.code.toByte() } + 1
+                                    val hasLogo = runCatching {
+                                        ctx.assets.open("pacoo_logo.jpg").use { true }
+                                    }.getOrDefault(false)
+                                    JSONObject().apply {
+                                        put("bytes", rawBytes.size)
+                                        put("lines", lineCount)
+                                        put("hasLogo", hasLogo)
+                                        put("platform", "android")
+                                    }.toString()
+                                }.getOrDefault("{}")
+                            },
+                            onExportBackupZip = { fileName, masterPromptText, promptLogText, stateJson, readmeText ->
+                                scope.launch {
+                                    val safeFileName = fileName
+                                        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                        .ifBlank { "pacoo-backup.zip" }
+                                        .let { if (it.endsWith(".zip", ignoreCase = true)) it else "$it.zip" }
+                                    val zipBytes = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val baos = ByteArrayOutputStream()
+                                            ZipOutputStream(baos).use { zos ->
+                                                val indexBytes = ctx.assets.open("index.html").use { it.readBytes() }
+                                                zos.putNextEntry(ZipEntry("index.html"))
+                                                zos.write(indexBytes)
+                                                zos.closeEntry()
+
+                                                runCatching {
+                                                    val logoBytes = ctx.assets.open("pacoo_logo.jpg").use { it.readBytes() }
+                                                    zos.putNextEntry(ZipEntry("pacoo_logo.jpg"))
+                                                    zos.write(logoBytes)
+                                                    zos.closeEntry()
+                                                }
+
+                                                zos.putNextEntry(ZipEntry("PROMPT_COMPLETO_GEMINI_AI_STUDIO.txt"))
+                                                zos.write(masterPromptText.toByteArray(Charsets.UTF_8))
+                                                zos.closeEntry()
+
+                                                zos.putNextEntry(ZipEntry("PROMPT_CHANGELOG.log"))
+                                                zos.write(promptLogText.toByteArray(Charsets.UTF_8))
+                                                zos.closeEntry()
+
+                                                zos.putNextEntry(ZipEntry("pacoo_live_state_backup.json"))
+                                                zos.write(stateJson.toByteArray(Charsets.UTF_8))
+                                                zos.closeEntry()
+
+                                                zos.putNextEntry(ZipEntry("README_RIPRISTINO.txt"))
+                                                zos.write(readmeText.toByteArray(Charsets.UTF_8))
+                                                zos.closeEntry()
+                                            }
+                                            baos.toByteArray()
+                                        }.getOrElse { err ->
+                                            Log.e(TAG, "Failed generating backup ZIP", err)
+                                            null
+                                        }
+                                    }
+                                    if (zipBytes == null) {
+                                        val err = JSONObject.quote("Errore durante la creazione dell'archivio ZIP.")
+                                        post {
+                                            evaluateJavascript("window.pacooBackupZipResult && window.pacooBackupZipResult(false, $err)", null)
+                                        }
+                                        return@launch
+                                    }
+                                    pendingBackupBytes = zipBytes
+                                    pendingBackupFileName = safeFileName
+                                    runCatching {
+                                        saveBackupZipLauncher.launch(safeFileName)
+                                    }.onFailure { err ->
+                                        Log.w(TAG, "CreateDocument unavailable, falling back to share sheet", err)
+                                        pendingBackupBytes = null
+                                        runCatching {
+                                            val dir = File(ctx.cacheDir, "backups").apply { mkdirs() }
+                                            val outFile = File(dir, safeFileName).apply { writeBytes(zipBytes) }
+                                            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/zip"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                putExtra(Intent.EXTRA_SUBJECT, safeFileName)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            ctx.startActivity(Intent.createChooser(shareIntent, "Salva o condividi Backup ZIP PACOO"))
+                                            val okMsg = JSONObject.quote("📦 Backup ZIP \"$safeFileName\" pronto per il salvataggio o la condivisione!")
+                                            post {
+                                                evaluateJavascript("window.pacooBackupZipResult && window.pacooBackupZipResult(true, $okMsg)", null)
+                                            }
+                                        }.onFailure { shareErr ->
+                                            Log.e(TAG, "Share fallback failed", shareErr)
+                                            val errMsg = JSONObject.quote("Impossibile salvare il file ZIP su questo dispositivo.")
+                                            post {
+                                                evaluateJavascript("window.pacooBackupZipResult && window.pacooBackupZipResult(false, $errMsg)", null)
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            onExportSiteHtmlBackup = { fileName ->
+                                scope.launch {
+                                    val safeFileName = fileName
+                                        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                        .ifBlank { "index.html" }
+                                        .let { if (it.endsWith(".html", ignoreCase = true)) it else "$it.html" }
+                                    val htmlBytes = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            ctx.assets.open("index.html").use { it.readBytes() }
+                                        }.getOrNull()
+                                    }
+                                    if (htmlBytes == null) {
+                                        val err = JSONObject.quote("Impossibile leggere index.html.")
+                                        post {
+                                            evaluateJavascript("window.pacooBackupZipResult && window.pacooBackupZipResult(false, $err)", null)
+                                        }
+                                        return@launch
+                                    }
+                                    pendingBackupBytes = htmlBytes
+                                    pendingBackupFileName = safeFileName
+                                    runCatching {
+                                        saveBackupHtmlLauncher.launch(safeFileName)
+                                    }.onFailure {
+                                        pendingBackupBytes = null
+                                        val err = JSONObject.quote("Selettore file non disponibile su questo dispositivo.")
+                                        post {
+                                            evaluateJavascript("window.pacooBackupZipResult && window.pacooBackupZipResult(false, $err)", null)
                                         }
                                     }
                                 }

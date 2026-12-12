@@ -176,6 +176,70 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `merchant backoffice demo sandbox and social proof live in dedicated merchant screen with slim home cta`() {
+        val html = loadIndexHtml()
+        assertTrue(html.contains("const DEMO_MERCHANT_SHOP_ID = 'shop-demo-sandbox';"))
+        // Streamlined merchant entry strip on Client Home (heavy card & social proof moved out of Home)
+        assertTrue(html.contains("id=\"home-merchant-slim-cta\""))
+        assertTrue(html.contains("id=\"home-open-merchant-area-btn\""))
+        assertFalse("Heavy merchant demo card must be removed from Client Home", html.contains("id=\"home-merchant-demo-card\""))
+        assertFalse("Merchant social proof must not clutter Client Home", html.contains("renderSocialProofSection(false)"))
+        // Full demo, tier guide, and merchant social proof live in dedicated Area Rivenditori screen
+        assertTrue(html.contains("id=\"merchant-home-demo-card\""))
+        assertTrue(html.contains("id=\"merchant-home-launch-demo-btn\""))
+        assertTrue(html.contains("id=\"merchant-demo-sandbox-banner\""))
+        assertTrue(html.contains("renderSocialProofSection(true)"))
+        assertTrue(html.contains("function renderDemoTierFunctionsGuide("))
+        assertTrue(html.contains("merchant-demo-tier-matrix"))
+        assertTrue(html.contains("merchant-home-demo-tiers"))
+        assertTrue(html.contains("window.setMerchantDemoTier"))
+        assertTrue(html.contains("window.toggleMerchantDemoTierGuide"))
+        assertTrue(html.contains("window.launchMerchantDemo"))
+        assertTrue(html.contains("window.exitMerchantDemo"))
+        assertTrue(html.contains("window.convertMerchantDemoToRegister"))
+        assertTrue(html.contains("Boutique Demo PACOO • Prova Backoffice"))
+    }
+
+    @Test
+    fun `merchant merch studio includes all 6 redesigned 2026 templates print themes trust badges and founders sheet`() {
+        val html = loadIndexHtml()
+        assertTrue(html.contains("id=\"merchant-merch-studio\""))
+        assertTrue(html.contains("id: 'poster'"))
+        assertTrue(html.contains("id: 'shelf_tags'"))
+        assertTrue(html.contains("id: 'tent'"))
+        assertTrue(html.contains("id: 'flyers'"))
+        assertTrue(html.contains("id: 'window'"))
+        assertTrue(html.contains("id: 'b2b_founders'"))
+        assertTrue(html.contains("MERCH_PRINT_THEMES"))
+        assertTrue(html.contains("pacoo_ocean"))
+        assertTrue(html.contains("flash_amber"))
+        assertTrue(html.contains("minimal_ink"))
+        assertTrue(html.contains("window.setMerchantMerchTheme"))
+        assertTrue(html.contains("window.toggleMerchantMerchOption"))
+        assertTrue(html.contains("window.toggleMerchantMerchPreviewFit"))
+        assertTrue(html.contains("6 Cartellini Svuota-Magazzino"))
+        assertTrue(html.contains("Scheda Passaparola & Fondatori"))
+        assertTrue(html.contains("Stampa Kit Completo (6 Fogli A4)"))
+    }
+
+    @Test
+    fun `superadmin panel provides realtime site backup zip and gemini ai studio master prompt log`() {
+        val html = loadIndexHtml()
+        assertTrue(html.contains("id=\"sa-tab-backup\""))
+        assertTrue(html.contains("id=\"superadmin-backup-panel\""))
+        assertTrue(html.contains("id=\"sa-download-backup-zip-btn\""))
+        assertTrue(html.contains("const PACOO_PROMPT_HISTORY_LOG = ["))
+        assertTrue(html.contains("function buildPacooPromptChangelogText()"))
+        assertTrue(html.contains("function buildPacooMasterRebuildPrompt()"))
+        assertTrue(html.contains("function buildZipBlobFromEntries("))
+        assertTrue(html.contains("function renderSuperAdminBackup()"))
+        assertTrue(html.contains("window.downloadSuperAdminBackupZip"))
+        assertTrue(html.contains("window.pacooBackupZipResult"))
+        assertTrue(html.contains("PROMPT_COMPLETO_GEMINI_AI_STUDIO.txt"))
+        assertTrue(html.contains("PROMPT_CHANGELOG.log"))
+    }
+
+    @Test
     fun `pwa html script tags are properly paired and closed`() {
         val html = loadIndexHtml()
         val openScripts = Regex("<script\\b").findAll(html).count()
