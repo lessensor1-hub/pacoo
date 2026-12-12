@@ -9,7 +9,9 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.print.PrintAttributes
 import android.print.PrintManager
@@ -109,7 +111,9 @@ private class PacooAndroidBridge(
     private val onAskStefano: (String, String, String) -> Unit,
     private val onOpenExternalUrl: (String) -> Unit,
     private val onStartVisualSearch: (String, String) -> Unit,
-    private val onPrintHtmlDocument: (String, String) -> Unit
+    private val onPrintHtmlDocument: (String, String) -> Unit,
+    private val onAutoFillProductFromPhoto: (String, String) -> Unit,
+    private val onStartMerchantAiCapture: (String, String) -> Unit
 ) {
     @JavascriptInterface
     fun requestLocation(withFeedback: Boolean) {
@@ -137,6 +141,16 @@ private class PacooAndroidBridge(
     }
 
     @JavascriptInterface
+    fun autoFillProductFromPhoto(imageDataUrl: String, languageCode: String) {
+        onAutoFillProductFromPhoto(imageDataUrl, languageCode)
+    }
+
+    @JavascriptInterface
+    fun startMerchantAiCapture(source: String, languageCode: String) {
+        onStartMerchantAiCapture(source, languageCode)
+    }
+
+    @JavascriptInterface
     fun isGeminiLive(): Boolean = true
 }
 
@@ -158,6 +172,7 @@ private fun PacooStandalonePwaHost() {
     var pendingLensPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var pendingLensTempFile by remember { mutableStateOf<File?>(null) }
     var pendingLensLanguage by remember { mutableStateOf("it") }
+    var pendingCapturePurpose by remember { mutableStateOf("lens") }
 
     suspend fun resolveCachedCountry(lat: Double, lng: Double): String? {
         val cached = lastGeocodedGeo
@@ -245,11 +260,76 @@ private fun PacooStandalonePwaHost() {
         callback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
     }
 
-    val analyzeLensPhotoUri: (Uri, File?) -> Unit = { imageUri, tempFile ->
-        val lang = pendingLensLanguage
+    val analyzeMerchantAutoFillBitmap: (Bitmap, String, String?, Int, Int) -> Unit = { bitmap, lang, compressedDataUrl, origBytes, compBytes ->
         scope.launch {
             val wv = webViewRef
             try {
+                if (compressedDataUrl != null) {
+                    val photoMeta = JSONObject().apply {
+                        put("dataUrl", compressedDataUrl)
+                        put("originalBytes", origBytes)
+                        put("compressedBytes", compBytes)
+                        put("width", bitmap.width)
+                        put("height", bitmap.height)
+                        put("formatLabel", "WebP")
+                    }.toString()
+                    val safePhotoMeta = JSONObject.quote(photoMeta)
+                    wv?.post {
+                        wv.evaluateJavascript("window.pacooMerchantAiPhotoReady && window.pacooMerchantAiPhotoReady($safePhotoMeta)", null)
+                    }
+                }
+                val draft = visualLensRepository.generateMerchantProductDraft(bitmap, lang)
+                val safeJson = JSONObject.quote(draft.toJsonString())
+                wv?.post {
+                    wv.evaluateJavascript("window.pacooMerchantAiFillResult && window.pacooMerchantAiFillResult($safeJson)", null)
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Merchant AI auto-fill timed out", e)
+                val err = JSONObject.quote("Tempo scaduto durante l'auto-compilazione AI. Riprova tra qualche istante.")
+                wv?.post {
+                    wv.evaluateJavascript("window.pacooMerchantAiFillError && window.pacooMerchantAiFillError($err)", null)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Merchant AI auto-fill failed", e)
+                val err = JSONObject.quote(e.localizedMessage ?: "Errore durante il riconoscimento AI della foto.")
+                wv?.post {
+                    wv.evaluateJavascript("window.pacooMerchantAiFillError && window.pacooMerchantAiFillError($err)", null)
+                }
+            }
+        }
+    }
+
+    val analyzeLensPhotoUri: (Uri, File?) -> Unit = { imageUri, tempFile ->
+        val lang = pendingLensLanguage
+        val purpose = pendingCapturePurpose
+        scope.launch {
+            val wv = webViewRef
+            try {
+                if (purpose == "merchant_autofill") {
+                    val prepared = withContext(Dispatchers.IO) {
+                        val origSize = runCatching {
+                            context.contentResolver.openAssetFileDescriptor(imageUri, "r")?.use { it.length.toInt() } ?: 0
+                        }.getOrDefault(0)
+                        val scaled = decodeScaledBitmap(context, imageUri, 800)
+                        val encoded = scaled?.let { encodeCompressedProductDataUrl(it, 80_000) }
+                        Triple(scaled, encoded, origSize)
+                    }
+                    val bitmap = prepared.first
+                    val encoded = prepared.second
+                    val origBytes = if (prepared.third > 0) prepared.third else (encoded?.second ?: 0)
+                    if (bitmap == null || encoded == null) {
+                        val err = JSONObject.quote("Impossibile leggere la foto selezionata. Riprova con un'altra immagine.")
+                        wv?.post {
+                            wv.evaluateJavascript("window.pacooMerchantAiFillError && window.pacooMerchantAiFillError($err)", null)
+                        }
+                        return@launch
+                    }
+                    analyzeMerchantAutoFillBitmap(bitmap, lang, encoded.first, origBytes, encoded.second)
+                    return@launch
+                }
+
                 val decoded = withContext(Dispatchers.IO) {
                     val fullBitmap = decodeScaledBitmap(context, imageUri, 1024)
                     val previewUrl = fullBitmap?.let { encodePreviewDataUrl(it, 480) }
@@ -306,8 +386,9 @@ private fun PacooStandalonePwaHost() {
             analyzeLensPhotoUri(uri, file)
         } else {
             file?.let { runCatching { it.delete() } }
+            val fn = if (pendingCapturePurpose == "merchant_autofill") "pacooMerchantAiCancelled" else "pacooLensCancelled"
             webViewRef?.post {
-                webViewRef?.evaluateJavascript("window.pacooLensCancelled && window.pacooLensCancelled()", null)
+                webViewRef?.evaluateJavascript("window.$fn && window.$fn()", null)
             }
         }
     }
@@ -321,10 +402,11 @@ private fun PacooStandalonePwaHost() {
             pendingLensPhotoUri = uri
             lensCameraLauncher.launch(uri)
         }.onFailure { err ->
-            Log.e(TAG, "Failed to launch camera for PACOO Lens", err)
+            Log.e(TAG, "Failed to launch camera", err)
             val msg = JSONObject.quote("Fotocamera non disponibile su questo dispositivo. Puoi comunque scegliere una foto dalla galleria.")
+            val fn = if (pendingCapturePurpose == "merchant_autofill") "pacooMerchantAiFillError" else "pacooLensError"
             webViewRef?.post {
-                webViewRef?.evaluateJavascript("window.pacooLensError && window.pacooLensError($msg)", null)
+                webViewRef?.evaluateJavascript("window.$fn && window.$fn($msg)", null)
             }
         }
     }
@@ -336,8 +418,9 @@ private fun PacooStandalonePwaHost() {
             launchLensCameraCapture()
         } else {
             val msg = JSONObject.quote("Permesso fotocamera negato. Abilitalo dalle impostazioni oppure carica una foto dalla galleria.")
+            val fn = if (pendingCapturePurpose == "merchant_autofill") "pacooMerchantAiFillError" else "pacooLensError"
             webViewRef?.post {
-                webViewRef?.evaluateJavascript("window.pacooLensError && window.pacooLensError($msg)", null)
+                webViewRef?.evaluateJavascript("window.$fn && window.$fn($msg)", null)
             }
         }
     }
@@ -348,8 +431,9 @@ private fun PacooStandalonePwaHost() {
         if (uri != null) {
             analyzeLensPhotoUri(uri, null)
         } else {
+            val fn = if (pendingCapturePurpose == "merchant_autofill") "pacooMerchantAiCancelled" else "pacooLensCancelled"
             webViewRef?.post {
-                webViewRef?.evaluateJavascript("window.pacooLensCancelled && window.pacooLensCancelled()", null)
+                webViewRef?.evaluateJavascript("window.$fn && window.$fn()", null)
             }
         }
     }
@@ -513,6 +597,7 @@ private fun PacooStandalonePwaHost() {
                             },
                             onStartVisualSearch = { source, languageCode ->
                                 post {
+                                    pendingCapturePurpose = "lens"
                                     pendingLensLanguage = languageCode.ifBlank { "it" }
                                     if (source.equals("gallery", ignoreCase = true)) {
                                         lensGalleryLauncher.launch(
@@ -568,6 +653,42 @@ private fun PacooStandalonePwaHost() {
                                         )
                                     }.onFailure { err ->
                                         Log.e(TAG, "Failed to start A4 print job", err)
+                                    }
+                                }
+                            },
+                            onAutoFillProductFromPhoto = { imageDataUrl, languageCode ->
+                                scope.launch {
+                                    val bitmap = withContext(Dispatchers.IO) {
+                                        decodeBitmapFromDataUrl(imageDataUrl, 800)
+                                    }
+                                    if (bitmap == null) {
+                                        val err = JSONObject.quote("Impossibile decodificare l'immagine per l'analisi AI. Riprova con un'altra foto.")
+                                        post {
+                                            evaluateJavascript("window.pacooMerchantAiFillError && window.pacooMerchantAiFillError($err)", null)
+                                        }
+                                        return@launch
+                                    }
+                                    analyzeMerchantAutoFillBitmap(bitmap, languageCode.ifBlank { "it" }, null, 0, 0)
+                                }
+                            },
+                            onStartMerchantAiCapture = { source, languageCode ->
+                                post {
+                                    pendingCapturePurpose = "merchant_autofill"
+                                    pendingLensLanguage = languageCode.ifBlank { "it" }
+                                    if (source.equals("gallery", ignoreCase = true)) {
+                                        lensGalleryLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    } else {
+                                        val hasCameraPerm = ContextCompat.checkSelfPermission(
+                                            ctx,
+                                            Manifest.permission.CAMERA
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (hasCameraPerm) {
+                                            launchLensCameraCapture()
+                                        } else {
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        }
                                     }
                                 }
                             }
@@ -674,6 +795,22 @@ private fun PacooStandalonePwaHost() {
 
 private fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
     return runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            return@runCatching ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val origW = info.size.width
+                val origH = info.size.height
+                val maxSide = maxOf(origW, origH)
+                if (maxSide > maxDim && maxSide > 0) {
+                    val scale = maxDim.toFloat() / maxSide.toFloat()
+                    decoder.setTargetSize(
+                        (origW * scale).toInt().coerceAtLeast(1),
+                        (origH * scale).toInt().coerceAtLeast(1)
+                    )
+                }
+            }
+        }
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, boundsOpts)
@@ -723,6 +860,62 @@ private fun encodePreviewDataUrl(bitmap: Bitmap, maxDim: Int): String {
     if (preview !== bitmap) preview.recycle()
     val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     return "data:image/jpeg;base64,$b64"
+}
+
+private fun decodeBitmapFromDataUrl(dataUrl: String, maxDim: Int): Bitmap? {
+    return runCatching {
+        val commaIdx = dataUrl.indexOf(',')
+        val b64 = if (commaIdx >= 0) dataUrl.substring(commaIdx + 1) else dataUrl
+        val bytes = Base64.decode(b64, Base64.DEFAULT)
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val maxSide = maxOf(decoded.width, decoded.height)
+        if (maxSide <= maxDim) {
+            decoded
+        } else {
+            val scale = maxDim.toFloat() / maxSide.toFloat()
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).toInt().coerceAtLeast(1),
+                (decoded.height * scale).toInt().coerceAtLeast(1),
+                true
+            ).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        }
+    }.getOrNull()
+}
+
+@Suppress("DEPRECATION")
+private fun encodeCompressedProductDataUrl(bitmap: Bitmap, maxBytes: Int): Pair<String, Int> {
+    val out = ByteArrayOutputStream()
+    val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Bitmap.CompressFormat.WEBP_LOSSY
+    } else {
+        Bitmap.CompressFormat.WEBP
+    }
+    var working = bitmap
+    var quality = 75
+    var bytes: ByteArray
+    var pass = 0
+    while (true) {
+        out.reset()
+        working.compress(format, quality, out)
+        bytes = out.toByteArray()
+        if (bytes.size <= maxBytes || pass >= 8) break
+        pass++
+        if (quality > 45) {
+            quality -= 10
+        } else {
+            val nextW = (working.width * 0.82f).toInt().coerceAtLeast(240)
+            val nextH = (working.height * 0.82f).toInt().coerceAtLeast(240)
+            val scaled = Bitmap.createScaledBitmap(working, nextW, nextH, true)
+            if (working !== bitmap) working.recycle()
+            working = scaled
+        }
+    }
+    if (working !== bitmap) working.recycle()
+    val dataUrl = "data:image/webp;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+    return dataUrl to bytes.size
 }
 
 private fun parseHistoryTurns(historyJson: String): List<StefanoChatTurn> {
