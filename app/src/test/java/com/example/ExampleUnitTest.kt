@@ -134,9 +134,15 @@ class ExampleUnitTest {
         assertTrue(html.contains("id=\"header-merchant-founders-cta\""))
         assertFalse("Repetitive Home merchant body strip must be removed", html.contains("id=\"home-merchant-slim-cta\""))
         assertFalse("Heavy merchant demo card must not appear on Home", html.contains("id=\"home-merchant-demo-card\""))
-        // Footer opens modal popups for Contatti & FAQ
+        // Footer opens modal popups for Contatti, FAQ & mandatory IT/EU legal disclosures
         assertTrue(html.contains("id=\"footer-open-contacts-btn\""))
         assertTrue(html.contains("id=\"footer-open-faq-btn\""))
+        assertTrue(html.contains("id=\"home-footer-legal-links\""))
+        assertTrue(html.contains("id=\"footer-open-privacy-btn\""))
+        assertTrue(html.contains("id=\"footer-open-cookies-btn\""))
+        assertTrue(html.contains("id=\"footer-open-terms-btn\""))
+        assertTrue(html.contains("id=\"footer-open-odr-btn\""))
+        assertTrue(html.contains("id=\"footer-open-about-btn\""))
         assertTrue(html.contains("type === 'pacoo_contacts'"))
         assertTrue(html.contains("type === 'pacoo_faq'"))
         assertTrue(html.contains("window.submitPacooModalContact"))
@@ -249,6 +255,8 @@ class ExampleUnitTest {
         assertTrue(html.contains("step: 19"))
         assertTrue(html.contains("step: 20"))
         assertTrue(html.contains("step: 21"))
+        assertTrue(html.contains("step: 22"))
+        assertTrue(html.contains("step: 23"))
     }
 
     @Test
@@ -290,13 +298,16 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `home shows slogan and description at top hides offer products until search and keeps map at bottom`() {
+    fun `home shows single-line description without slogan search on top map and featured products below map`() {
         val html = loadIndexHtml()
-        // Portal slogan + compact description at top of Home
+        // Single-line app description at top of Home, NO slogan
         assertTrue(html.contains("id=\"home-portal-intro\""))
-        assertTrue(html.contains("id=\"home-portal-slogan\""))
-        assertTrue(html.contains("Pensaci Tuuu!"))
         assertTrue(html.contains("id=\"home-portal-description\""))
+        assertFalse("Home slogan must be removed for later customization", html.contains("id=\"home-portal-slogan\""))
+
+        // Principali Prodotti in Evidenza section
+        assertTrue(html.contains("id=\"home-featured-products-section\""))
+        assertTrue(html.contains("Principali Prodotti in Evidenza"))
 
         // Unified search box & matching shops strip
         assertTrue(html.contains("id=\"pacoo-unified-search-box\""))
@@ -304,7 +315,7 @@ class ExampleUnitTest {
         assertTrue(html.contains("id=\"unified-matching-shops-strip\""))
         assertTrue(html.contains("id=\"pacoo-neighborhood-map-section\""))
 
-        // Verify Home render layout places intro -> unified search -> post-search results -> map -> footer
+        // Verify Home layout order: intro -> unified search -> post-search results -> map -> featured products -> footer
         val homeViewIdx = html.indexOf("<div id=\"client-home-view\"")
         assertTrue("client-home-view must exist", homeViewIdx > 0)
         val homeEndIdx = html.indexOf("// 2. VISTA PRODOTTI", homeViewIdx)
@@ -313,15 +324,16 @@ class ExampleUnitTest {
         val searchBoxPos = homeReturnBlock.indexOf("\${unifiedSearchBarHtml}")
         val resultsPos = homeReturnBlock.indexOf("id=\"client-results-container\"")
         val mapSectionPos = homeReturnBlock.indexOf("\${mapPreviewHtml}")
+        val featuredPos = homeReturnBlock.indexOf("\${spotlightHtml}")
         val footerPos = homeReturnBlock.indexOf("\${compactHomeFooter}")
-        assertTrue("Portal intro (slogan + description) must be at top of Home", introPos > 0)
-        assertTrue("Unified search bar must appear after portal intro", searchBoxPos > introPos)
+        assertTrue("Single-line app description must be at top of Home", introPos > 0)
+        assertTrue("Unified search bar must appear after app description", searchBoxPos > introPos)
         assertTrue("Results container must appear after unified search bar", resultsPos > searchBoxPos)
-        assertTrue("Interactive map section must appear at the bottom after results", mapSectionPos > resultsPos)
-        assertTrue("Footer must appear after the bottom map section", footerPos > mapSectionPos)
-        assertFalse("Home must not render featured spotlight offers before search", homeReturnBlock.contains("spotlightHtml"))
+        assertTrue("Interactive map section must appear after results container", mapSectionPos > resultsPos)
+        assertTrue("Principali Prodotti in Evidenza must appear right below the map", featuredPos > mapSectionPos)
+        assertTrue("Footer must appear after Principali Prodotti in Evidenza", footerPos > featuredPos)
 
-        // Verify Home hides products until a search or filter is active
+        // Verify Home hides search results grid until a search or filter is active
         assertTrue(
             "renderClientResultsInner must return empty on Home before search",
             html.contains("if (isHomeCompact && !hasActiveClientSearch()) {\n      return '';")
